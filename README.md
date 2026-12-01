@@ -1,7 +1,9 @@
 
 <!-- README.md is generated from README.Rmd. Please edit README.Rmd. -->
 
-# exactt: Randomization-Based Inference for Linear Regression <img src="man/figures/package-sticker.png" align="right" height="200" alt="exactt package sticker" />
+# exactt: Randomization-Based Inference for Linear Regression
+
+<img src="man/figures/package-sticker.png" align="right" height="200" alt="exactt package sticker" />
 
 <!-- badges: start -->
 

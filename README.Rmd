@@ -21,7 +21,9 @@ if (file.exists("DESCRIPTION") && requireNamespace("pkgload", quietly = TRUE)) {
 }
 ```
 
-# exactt: Randomization-Based Inference for Linear Regression <img src="man/figures/package-sticker.png" align="right" height="200" alt="exactt package sticker" />
+# exactt: Randomization-Based Inference for Linear Regression
+
+<img src="man/figures/package-sticker.png" align="right" height="200" alt="exactt package sticker" />
 
 <!-- badges: start -->
 [![Package status: development](https://img.shields.io/badge/package_status-development-blue)](NEWS.md)
