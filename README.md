@@ -7,6 +7,7 @@
 
 [![Package status:
 development](https://img.shields.io/badge/package_status-development-blue)](NEWS.md)
+[![R-CMD-check](https://github.com/ian-xu-economics/exactt/actions/workflows/R-CMD-check.yaml/badge.svg?branch=main)](https://github.com/ian-xu-economics/exactt/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
 The `exactt` package uses randomization to test hypotheses and construct
