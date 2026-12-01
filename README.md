@@ -53,7 +53,7 @@ library(exactt)
 #> ░█████████   ░█████    ░███████  ░██           ░██       ░██
 #> ░██         ░██  ░██  ░██   ░██  ░██    ░██    ░██       ░██
 #>  ░███████  ░██    ░██  ░█████░██  ░███████      ░████     ░████
-#> —————————————It's exact. ——————————————————— Version 0.2.0.9000
+#> —————————————It's exact. ——————————————————— Version 0.2.0.9001
 #> 
 #> Type citation("exactt") for details on citing this R package.
 ```
@@ -66,7 +66,7 @@ macOS.
 
 In ordinary linear regression, the exact t-test is valid in small
 samples under weaker distributional assumptions than the classical
-t-test. The regression errors can be non-normal. Under regularity
+t-test—the regression errors can be non-normal. Under regularity
 conditions comparable to those for the usual heteroskedasticity-robust
 t-test, the studentized exact t-test is also asymptotically valid under
 heteroskedasticity.
@@ -81,16 +81,15 @@ the coefficient on dose, controlling for supplement type.
 
 ``` r
 fit <- exactt(
-  len ~ dose + supp,
+  formula = len ~ dose + supp,
   data = datasets::ToothGrowth,
-  parameter = "dose",
-  n_blocks = 5
+  parameter = "dose"
 )
 
 fit
 #> Call:
 #> exactt(formula = len ~ dose + supp, data = datasets::ToothGrowth, 
-#>     parameter = "dose", n_blocks = 5)
+#>     parameter = "dose")
 #> 
 #> Sample size: 60 | Randomized observations: 60
 #> Significance level: 5% | Confidence level: 95%
@@ -116,16 +115,15 @@ Use coefficient names to select more than one coefficient:
 
 ``` r
 fit_both <- exactt(
-  len ~ dose + supp,
+  formula = len ~ dose + supp,
   data = datasets::ToothGrowth,
-  parameter = c("dose", "supp"),
-  n_blocks = 5
+  parameter = c("dose", "supp")
 )
 
 fit_both
 #> Call:
 #> exactt(formula = len ~ dose + supp, data = datasets::ToothGrowth, 
-#>     parameter = c("dose", "supp"), n_blocks = 5)
+#>     parameter = c("dose", "supp"))
 #> 
 #> Sample size: 60 | Randomized observations: 60
 #> Significance level: 5% | Confidence level: 95%
@@ -163,10 +161,9 @@ default) to make the search reproducible:
 
 ``` r
 fit_optimized <- exactt(
-  len ~ factor(dose) + supp,
+  formula = len ~ factor(dose) + supp,
   data = datasets::ToothGrowth,
   parameter = "factor(dose)",
-  n_blocks = 5,
   optimization = "basic",
   control = exactt_control(
     optimization_params = list(seed = 31740)
@@ -176,8 +173,7 @@ fit_optimized <- exactt(
 fit_optimized
 #> Call:
 #> exactt(formula = len ~ factor(dose) + supp, data = datasets::ToothGrowth, 
-#>     parameter = "factor(dose)", n_blocks = 5, optimization = "basic", 
-#>     control = exactt_control(optimization_params = list(seed = 31740)))
+#>     parameter = "factor(dose)", optimization = "basic", control = exactt_control(optimization_params = list(seed = 31740)))
 #> 
 #> Sample size: 60 | Randomized observations: 60
 #> Significance level: 5% | Confidence level: 95%
@@ -199,10 +195,9 @@ genetic algorithm settings through `optimization_params`:
 
 ``` r
 fit_custom <- exactt(
-  len ~ factor(dose) + supp,
+  formula = len ~ factor(dose) + supp,
   data = datasets::ToothGrowth,
   parameter = "factor(dose)",
-  n_blocks = 5,
   optimization = "advanced",
   control = exactt_control(
     optimization_params = list(
@@ -270,8 +265,7 @@ fit_custom <- exactt(
 fit_custom
 #> Call:
 #> exactt(formula = len ~ factor(dose) + supp, data = datasets::ToothGrowth, 
-#>     parameter = "factor(dose)", n_blocks = 5, optimization = "advanced", 
-#>     control = exactt_control(optimization_params = list(maxiter = 30, 
+#>     parameter = "factor(dose)", optimization = "advanced", control = exactt_control(optimization_params = list(maxiter = 30, 
 #>         run = 20, popSize = 50, monitor = TRUE, seed = 31740)))
 #> 
 #> Sample size: 60 | Randomized observations: 60
@@ -304,11 +298,14 @@ To preserve the supplied row order, use both `optimization = "none"` and
 
 ## Permutations within strata
 
-The exact t-test works by permuting observations. Sometimes observations
-should only be permuted within some group, such as sites or experimental
-strata. Use `block_config` to name those strata and choose the number of
-blocks within each one. Observations stay in their own stratum
-throughout the permutations and any ordering optimization.
+By default, `exactt()` permutes equal-sized blocks of observations.
+Observations keep their order within each block, and any observations
+left over stay fixed. When the whole sample forms one stratum,
+`exactt()` chooses the number of blocks from the sample size and model
+dimensions. When permutations must stay within groups, such as study
+sites, you supply the block count for each stratum in the `n_blocks`
+column of `block_config`. Any ordering optimization also stays within
+strata.
 
 For illustration, suppose we want to rearrange observations separately
 within each supplement type in `ToothGrowth`, while testing the dose
@@ -321,7 +318,7 @@ strata <- data.frame(
 )
 
 fit_synchronized <- exactt(
-  len ~ dose + supp,
+  formula = len ~ dose + supp,
   data = datasets::ToothGrowth,
   parameter = "dose",
   block_config = strata
@@ -347,8 +344,12 @@ blocks of six.
 
 ### Synchronized or unsynchronized?
 
-When you omit `stratum_coupling`, `exactt()` chooses how to combine
-permutations based on the number of blocks in each stratum.
+We recommend choosing block counts that give at least 100 permutations
+in total, including the original ordering. With 100 permutations, for
+example, p-values are multiples of 0.01. The total depends on how you
+combine the permutations across strata. When you omit
+`stratum_coupling`, `exactt()` chooses how to combine them based on the
+block counts.
 
 | Setting            | Used by default when                  | How it works                                                                                                     |
 |--------------------|---------------------------------------|------------------------------------------------------------------------------------------------------------------|
@@ -356,10 +357,9 @@ permutations based on the number of blocks in each stratum.
 | `"unsynchronized"` | Block counts differ.                  | Each stratum permutes its own blocks independently. The full scheme uses every combination of permutations.      |
 
 With five blocks in each supplement group, the default gives
-`factorial(5) = 120` shared rearrangements. If the design allows the
-groups to permute independently, you can set
-`stratum_coupling = "unsynchronized"` even when their block counts
-match.
+`factorial(5) = 120` permutations. If the design allows the groups to
+permute independently, you can set `stratum_coupling = "unsynchronized"`
+even when their block counts match.
 
 With five blocks in the OJ group and four in the VC group, `exactt()`
 automatically uses `stratum_coupling = "unsynchronized"`. The VC group
@@ -374,7 +374,7 @@ strata_unequal <- data.frame(
 )
 
 fit_unsynchronized <- exactt(
-  len ~ dose + supp,
+  formula = len ~ dose + supp,
   data = datasets::ToothGrowth,
   parameter = "dose",
   block_config = strata_unequal
@@ -461,7 +461,7 @@ education as instruments, controlling for experience and its square.
 ``` r
 # install.packages("wooldridge")
 fit_iv <- exactt(
-  lwage ~ educ + exper + expersq |
+  formula = lwage ~ educ + exper + expersq | 
     exper + expersq + motheduc + fatheduc,
   data = wooldridge::mroz,
   parameter = "educ"
@@ -497,15 +497,14 @@ IV inference uses the default two-sided test.
 
 See `?exactt` and `?exactt_control` for additional options.
 
-Note that more blocks generally mean more rearrangements and more
-computation. In the first example, five blocks give 120 possible block
-permutations. Choose the rearrangement scheme to suit the model and
-data; a larger number of blocks does not automatically make an analysis
-better. In the studentized exact t-test case, a larger number of blocks
-supports asymptotic validity under conditional heteroskedasticity.
-However, using more blocks can reduce power because adjusting for more
-permutations of the controls can leave less variation in the regressor
-being tested. See [Pouliot, Supplementary Appendix, Section
+More blocks generally mean more rearrangements and more computation.
+Choose the rearrangement scheme to suit the model and data; a larger
+number of blocks does not automatically make an analysis better. In the
+studentized exact t-test case, a larger number of blocks supports
+asymptotic validity under conditional heteroskedasticity. However, using
+more blocks can reduce power because adjusting for more permutations of
+the controls can leave less variation in the regressor being tested. See
+[Pouliot, Supplementary Appendix, Section
 6](https://doi.org/10.3982/ECTA22545).
 
 ## When is the method appropriate?
