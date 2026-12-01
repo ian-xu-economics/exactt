@@ -1,46 +1,48 @@
 Package: exactt
 Type: Package
-Title: Implement the Exact t-Test
-Version: 0.1.2
+Title: Randomization-Based Inference for Linear Regression
+Version: 0.2.0.9000
+Date: 2026-11-30
 Authors@R: c(
-    person(given   = "Guillaume",
-           family  = "Pouliot",
-           role    = c("aut")),
-    person(given   = "Ian",
-           family  = "Xu",
-           role    = c("aut", "cre"),
-           email   = "ix23@cornell.edu"))
-URL: https://github.com/ian-xu-economics/exactt
-Description: The `exactt` package tests whether a slope coefficient is equal to some null value using the novel method described in Pouliot (2026). Importantly, inverting such a test produces a marginally valid confidence interval. 
-BugReports: https://github.com/ian-xu-economics/exactt/issues
+    person("Ian", "Xu", email = "ianxu.econ@gmail.com", role = c("aut", "cre", "cph")),
+    person("Guillaume", "Pouliot", email = "guillaume.pouliot@gmail.com", role = "aut")
+    )
+Author: Ian Xu [aut, cre, cph],
+    Guillaume Pouliot [aut]
+Maintainer: Ian Xu <ianxu.econ@gmail.com>
+Description: Computes randomization-based tests and marginal confidence sets
+    for regression coefficients under specified exchangeability assumptions.
+    Supports non-overlapping block permutations and cyclic actions within strata,
+    synchronized or independent stratum actions, design-based ordering
+    optimization, and confidence-set inversion. Uses direct comparisons for
+    ordinary least squares and a quadratic statistic for instrumental variables.
 License: GPL-3 + file LICENSE
+Copyright: 2026 Ian Xu
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.2
 Depends:
     R (>= 4.2.0)
 Suggests: 
+    gmp,
+    cli,
     knitr,
     rmarkdown,
+    RcppAlgos,
     testthat (>= 3.0.0),
     wooldridge
 Config/testthat/edition: 3
 Imports: 
-    cli,
-    combinat,
+    Rcpp,
     doParallel,
     doRNG,
-    Formula,
     GA,
     graphics,
     grDevices,
     ivreg,
-    Matrix,
-    MASS,
-    methods,
     parallel,
-    polynom,
-    rlang,
     stats,
     utils
 VignetteBuilder: knitr
+Config/roxygen2/version: 8.0.0
+LinkingTo: Rcpp
+RoxygenNote: 7.3.2

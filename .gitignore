@@ -1,23 +1,33 @@
-# macOS files ----
-.DS_Store
-
-# History files ----
+.Rproj.user
 .Rhistory
-.Rapp.history
-
-# Session Data files ----
 .RData
 .Ruserdata
+.httr-oauth
+.DS_Store
+.quarto
 
-# RStudio files ----
-*.Rproj
-.Rproj.user/
+# Local compiled artifacts; source and generated registration stay versioned.
+src/*.o
+src/*.so
+src/*.dll
+src/*.dylib
+src/symbols.rds
 
-# R Environment Variables ----
-.Renviron
+# Private development material and local package builds
+/dev/
+/docs/
+/output/
+/plans/
+/README.html
+/exactt_*.tar.gz
+/exactt.Rcheck/
+/..Rcheck/
+/man/figures/pvalue-curve-1.png
+/man/figures/pvalue-curve-2.png
 
-# User-specific files ----
-README.html
-inst/doc
-/doc/
-/Meta/
+# Local project configuration
+/AGENTS.md
+/.Rprofile
+/renv/
+/renv.lock
+/exactt.Rproj

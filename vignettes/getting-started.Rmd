@@ -1,0 +1,537 @@
+---
+title: "Getting started with exactt"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Getting started with exactt}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>",
+                     fig.width = 7, fig.height = 4)
+options(width = 85)
+```
+
+## What this vignette covers
+
+`exactt` tests regression-coefficient values and inverts the resulting p-value
+curves into **marginal confidence sets**. This vignette works through ordinary
+least squares (OLS), substantive strata, sampled action counts, constrained
+ordering, cyclic actions, and direct OLS comparisons. All examples
+use simulated data and small action groups; they illustrate the interface, not
+a recommendation about the best design for a particular application.
+
+The intended model assumes that the **underlying regression errors are IID,
+or more generally fully exchangeable conditional on the design**. These are
+model errors, not fitted regression residuals, which are not generally IID.
+Under conditional full exchangeability, design-based canonical ordering
+preserves the error invariance needed for the supported permutation actions.
+Specifying blocks or strata does not itself establish the model assumptions.
+
+A mathematical randomization guarantee is distinct from numerical accuracy:
+this implementation uses floating-point projections, statistic comparisons,
+and root calculations, not arbitrary-precision algebra. Weaker dependence
+assumptions, such as cyclic invariance tied to an original time order, are a
+different setting and would require a separate ordering justification.
+
+## A reproducible OLS example
+
+Generate a regression with a binary tested covariate `d`, a continuous nuisance
+covariate `x`, and a site indicator. The errors in this illustration are
+independent of the fixed design and identically distributed. That is a useful
+starting model for discussing exchangeability, not a validation of an arbitrary
+real dataset.
+
+```{r ols-data}
+library(exactt)
+
+set.seed(20261109)
+n <- 72L
+dat <- data.frame(
+  d = rep(0:1, n / 2),
+  x = rnorm(n),
+  site = rep(c("A", "B"), each = n / 2)
+)
+dat$y <- 0.8 * dat$d + 0.4 * dat$x +
+  0.3 * (dat$site == "B") + rnorm(n)
+```
+
+Test the coefficient on `d`. Four non-overlapping blocks give `factorial(4)`,
+or 24, actions including identity. With no sampling requested, this example
+uses all of them. The `heap` enumeration algorithm makes the example independent
+of whether the optional `RcppAlgos` package is installed.
+
+```{r ols-fit}
+fit <- exactt(
+  y ~ d + x + site,
+  data = dat,
+  parameter = "d",
+  alpha = 0.10,
+  n_blocks = 4L,
+  optimization = "none",
+  control = exactt_control(permutation_algorithm = "heap")
+)
+summary(fit)
+confint(fit, level = 0.90)
+```
+
+The reported p-value tests a coefficient value of zero; the default alternative
+is `"two_sided"`. The default statistic is studentized with the `"pivotal"`
+denominator. All OLS tests use direct comparisons. Use
+`alternative = "less"` or `"greater"` for a prespecified one-sided OLS test.
+Changing the alternative after seeing the result does not preserve the original
+test's interpretation.
+
+`optimization = "none"` skips the genetic algorithm (GA), **not canonical
+ordering**. By default, canonical ordering uses design and instrument columns,
+not the outcome. To retain the supplied row order and skip optimization, also
+set `exactt_control(canonical_ordering = FALSE)`. Complete design ties retain
+input order, so arbitrary row reordering need not leave a fit unchanged.
+The design-only default is compatible with the intended conditional
+full-exchangeability assumption; turning it off is an interface choice, not a
+requirement for the IID examples here.
+
+### Inspect the stored curve and statistics
+
+The plot shows the p-value curve rather than a normal approximation. Confidence
+sets retain null values with `p(beta0) > alpha`. Equalities in randomization-tail
+comparisons are counted, and endpoint inclusion matters when inverting the test.
+
+```{r ols-curve}
+plot(fit, variables = "d")
+```
+
+`randomization_distribution()` evaluates the stored statistic at selected null
+values. Each column below corresponds to a null value; the first row is the
+identity action (the observed statistic).
+
+```{r ols-distribution}
+distribution <- randomization_distribution(
+  fit, beta0 = c(0, 0.8), variables = "d"
+)
+head(distribution$d)
+```
+
+These reconstructed statistics are useful diagnostics. In numerically delicate
+direct comparisons, separately rounded statistic values need not retain the
+small differences used to construct the stored p-value curve. Do not replace
+the package's comparisons with a hand-count of displayed rounded values.
+
+## Substantive strata and local action counts
+
+By default, all strata share one permutation when their block counts are
+equal. If any counts differ, each stratum permutes independently. In the
+first example, both sites have three blocks and use different numbers of
+permutations. Set `stratum_coupling = "unsynchronized"` to sample each
+site's actions independently.
+
+A substantive stratum column in `block_config` must match a column in the model
+frame. Here `site` is included in the formula as well as in the configuration.
+The block and action counts are metadata, not additional stratum labels.
+
+```{r unsynchronized-strata}
+config <- data.frame(
+  site = c("A", "B"),
+  n_blocks = c(3L, 3L),
+  n_perms = c(3L, 4L)
+)
+set.seed(408)
+fit_unsynchronized <- exactt(
+  y ~ d + x + site, data = dat, parameter = "d",
+  block_config = config,
+  stratum_coupling = "unsynchronized",
+  optimization = "none",
+  control = exactt_control(
+    permutation_algorithm = "heap",
+    return_permutation_matrices = TRUE
+  )
+)
+permutations <- fit_unsynchronized$results$d$diagnostics$permutation_structure
+permutations$stratum_summary[
+  , c("stratum", "n_blocks", "n_perms_requested", "n_perms", "total_n_perms")
+]
+c(evaluated = permutations$n_perms, full_group = permutations$total_n_perms)
+```
+
+Each local group has `factorial(3) = 6` action labels. Each requested
+`n_perms` **includes identity**. The package samples identity plus a uniform
+subset of nonidentity labels without replacement, independently in each
+unsynchronized stratum. It evaluates the **entire Cartesian product** of those
+local subsets: `3 * 4 = 12` joint actions, out of a full group of `6 * 6 = 36`.
+The counts do not add, and local columns are not simply paired.
+
+The first joint column is identity. The full theoretical orbit basis needed for
+nuisance annihilation is retained even when the comparison actions are sampled.
+A sampled set of actions is generally not itself a group and must not be used
+as a substitute for that basis.
+
+```{r identity-check}
+indices <- permutations$permutation_indices
+stopifnot(
+  ncol(indices) == 12L,
+  identical(indices[, 1L], seq_len(nrow(dat)))
+)
+```
+
+Small counts give coarse p-values. With 12 evaluated actions and identity
+included, a p-value cannot be smaller than `1 / 12`. Consequently this example
+cannot reject any null at 5%, and its 95% confidence set is the whole real line:
+
+```{r coarse-confidence-set}
+confint(fit_unsynchronized, level = 0.95)
+```
+
+### Synchronized strata use a shared action
+
+For synchronized non-overlapping strata, use equal block counts and equal local
+`n_perms`. One sampled set of block-label actions is applied across all strata.
+Block sizes may differ if the strata have different numbers of observations.
+
+```{r synchronized-strata}
+config_synchronized <- config
+config_synchronized$n_perms <- c(3L, 3L)
+set.seed(408)
+fit_synchronized <- exactt(
+  y ~ d + x + site, data = dat, parameter = "d",
+  block_config = config_synchronized,
+  stratum_coupling = "synchronized",
+  optimization = "none",
+  control = exactt_control(permutation_algorithm = "heap")
+)
+permutations <- fit_synchronized$results$d$diagnostics$permutation_structure
+c(evaluated = permutations$n_perms, full_group = permutations$total_n_perms)
+```
+
+This evaluates **3**, not 9, joint actions out of a full synchronized group of
+6. Coupling is a statistical choice about the permitted joint transformations,
+not an interchangeable computational shortcut.
+
+Alternatively, omit the local `n_perms` column and supply
+`exactt_control(n_perms = ...)` to request a **joint** count. Do not combine
+local counts with a joint count or with precomputed permutation matrices.
+Every supplied local count must be a positive integer no larger than its local
+group size. Current local-count construction enumerates full local matrices
+before subsampling: a tiny requested count does not remove factorial local
+costs. Products across many strata can also become expensive.
+
+For abstract positional strata, use `n_observations` and `n_blocks`, optionally
+with `n_perms`, instead of substantive labels. Those sizes partition the pooled
+ordered rows; they do not preserve original site membership. Abstract strata
+are currently supported for `"non_overlapping"` actions. A named list of
+configuration tables can supply different settings for different coefficients.
+
+## Design-based ordering within strata
+
+`optimization = "advanced"` permits explicit GA settings. This deliberately
+short run demonstrates the interface rather than a well-converged search.
+Both the sampling seed and the GA seed are recorded.
+
+```{r constrained-ordering}
+set.seed(408)
+fit_ordered <- exactt(
+  y ~ d + x + site, data = dat, parameter = "d",
+  block_config = config,
+  stratum_coupling = "unsynchronized",
+  optimization = "advanced",
+  control = exactt_control(
+    permutation_algorithm = "heap",
+    return_canonical_ordering = TRUE,
+    optimization_params = list(
+      seed = 31740L, popSize = 10L, maxiter = 2L,
+      run = 2L, monitor = FALSE
+    )
+  )
+)
+ordering <- fit_ordered$results$d$diagnostics$ordering
+stopifnot(identical(
+  dat$site[ordering$canonical_row_order],
+  dat$site[ordering$input_row_order]
+))
+```
+
+Population generation, crossover, and mutation preserve substantive stratum membership. Abstract positional strata do not impose the same membership constraint.
+
+The GA uses design information only and averages over every action in the full group G, including identity and stabilizer multiplicities, independently of the sampled inference actions. For a scalar OLS target, it maximizes the average raw numerator-line slope gap v'(x - A_G x), where A_G is the full-group averaging operator. For a scalar IV target, with one or more instruments, it maximizes ||Z_adjusted' x||^2 - E_G ||Z_adjusted' P_g x||^2. This is a raw Euclidean instrument-score criterion, without whitening, studentization or candidate-dependent normalization; rescaling instruments can change it. Neither criterion guarantees optimal power or narrower confidence sets.
+
+Positions fixed under every full-group action are excluded from both candidate nuisance adjustment and fitness. This means singleton row orbits, not positions merely unchanged in the sampled actions or rows with equal X values. Candidates can move different observations into fixed positions. Those observations remain part of inference. The full nuisance orbit basis is restricted to the moving support for fitness; it is not replaced by sampled actions.
+
+For each candidate ordering with nuisance controls, the package first drops
+dependent permuted copies of each control. Let $A$ be the combined nuisance
+matrix on the moving rows. The final QR decomposition of $A$ determines its
+rank and gives the residuals of $X_1$ (or each instrument for IV). We use
+`max(dim(A)) * .Machine$double.eps`, the relative tolerance also used by the
+dense QR method in [`Matrix::rankMatrix()`](https://search.r-project.org/CRAN/refmans/Matrix/html/rankMatrix.html).
+This ties the tolerance to the matrix dimensions and floating-point precision.
+Using the same QR for residualization keeps every direction selected by that
+rank decision. A second fit with the `lm.fit()` default of `1e-7` can discard
+a nearly dependent direction, changing the ordering fitness and the selected
+row order.
+
+Full-group means use row-orbit means for OLS and assignment moments or local cyclic-shift moments for IV, without enumerating the full Cartesian group for each candidate. Inference construction still builds its own local action tables. Synchronized strata share labels and must be combined before second moments; independent strata combine means and variances. No group actions are deduplicated because they happen to give equal data or scores.
+
+GA requires generated-group metadata. Nonzero `ordering_constant_weight` is rejected when GA is requested. Precomputed permutation/basis matrices do not establish the full group, so reuse them with `optimization = "none"`; preserve the required row/design alignment.
+
+The validity discussion remains conditional on the stated model assumptions, separately from empirical benefits of the design-side objective.
+
+## Cyclic actions
+
+Cyclic actions rotate the entire sequence of ordered blocks to the right,
+preserving within-block order; rows left over after forming complete blocks
+stay fixed. The tested covariate need not be binary. We turn off canonical ordering below to
+illustrate actions in the supplied row coordinates. This is optional under the
+intended IID/full-exchangeability model, not a correction to the default.
+Calling an action cyclic does not extend the package's assumptions to general
+time-series dependence.
+
+Each site has 36 rows. Setting `n_blocks = 6` makes six blocks of six rows
+per site. Each site has six rotations, including the identity. Rotating
+the two sites independently gives `6 * 6 = 36` joint actions.
+
+```{r cyclic-actions}
+fit_cyclic <- exactt(
+  y ~ d + x + site, data = dat, parameter = "d",
+  block_config = data.frame(site = c("A", "B"), n_blocks = 6L),
+  permutation_group = "cyclic",
+  stratum_coupling = "unsynchronized",
+  optimization = "none",
+  control = exactt_control(canonical_ordering = FALSE)
+)
+permutations <- fit_cyclic$results$d$diagnostics$permutation_structure
+c(evaluated = permutations$n_perms, full_group = permutations$total_n_perms)
+```
+
+This particular alternating binary design is unchanged by six-row shifts;
+counting distinct row actions does not guarantee informative variation in the
+tested covariate. Choosing a useful group requires attention to the design as
+well as the error assumptions.
+
+Synchronized cyclic strata must have the same number of blocks. They rotate
+by the same number of blocks even when block widths differ. Local `n_perms` has the same
+identity-inclusive meaning as above, now bounded by the local cyclic group size.
+
+## Direct OLS comparisons and three denominator choices
+
+For each permutation, `exactt()` computes differences in numerator coefficients
+and, for studentized tests, the difference in estimated variances. The OLS test
+can be unstudentized or use one of three studentizing denominator rules.
+
+- `"pivotal"` uses a residualizing design containing the orbit of the tested
+  covariate and nuisance covariates; its denominator is constant in the null
+  coefficient value for each action.
+- `"annihilate_x1"` uses the original tested covariate and the nuisance orbit in
+  the residualizing design. Transformed-statistic denominators can depend on the
+  null coefficient value.
+- `"keep_x1"` uses the nuisance orbit without adding the tested covariate to that
+  design. Its denominators can also depend on the null coefficient value.
+
+Both unstudentized and studentized direct OLS use the final QR of each design with
+relative tolerance `max(dim(design)) * .Machine$double.eps`, as in the ordering
+step. The same QR decides which directions to retain and computes the residuals.
+The numerator residualizes $X_1$ against $GX_2$. With only an intercept, this
+subtracts the mean. For an unstudentized test, supplying `x1_annihilated` uses
+those weights directly. Every studentizing denominator includes an intercept.
+
+For `pivotal`, the test residualizes $Y$ against the combined orbits $GX_1$ and
+$GX_2$ once and permutes the residuals. For `keep_x1` and `annihilate_x1`, the
+denominator projects $Y$ and $X_1$ together and reuses its QR for subsequent
+permutation projections. With an intercept in the model, `keep_x1` shares the
+numerator QR. A no-intercept model needs a separate denominator QR, as does
+`annihilate_x1`, which adds the original $X_1$ to its denominator design.
+
+These choices alter the statistic, not just the computation time. In this
+example the coefficient estimates and p-values at zero happen to agree, while
+the confidence-set endpoints differ.
+
+```{r direct-denominators}
+denominators <- c("pivotal", "annihilate_x1", "keep_x1")
+direct_fits <- lapply(denominators, function(denominator) {
+  exactt(
+    y ~ d + x + site, data = dat, parameter = "d",
+    n_blocks = 4L, optimization = "none",
+    control = exactt_control(
+      denominator = denominator,
+      permutation_algorithm = "heap"
+    )
+  )
+})
+names(direct_fits) <- denominators
+lapply(direct_fits, confint, level = 0.90)
+```
+
+Direct arithmetic addresses demonstrated cancellation mechanisms; it does not
+certify every numerical comparison. Rank decisions, nearly coincident roots,
+and higher-degree root calculations remain numerical limitations. Undefined or
+unresolved studentizing denominators can cause an explicit error rather than
+silently dropping an action. A root tolerance is not a statistical definition
+of equality. Rescaling may help conditioning, but does not prove an ambiguous
+comparison correct.
+
+Instrumental-variables models use `ivreg` formula syntax, for example
+`y ~ d + x | z + x`. They use a quadratic statistic and a two-sided test.
+The studentized IV test uses a pivotal denominator.
+
+## Choosing and reporting a near-tie cutoff
+
+`exactt_control(comparison_tolerance = NULL)` resolves to
+`100 * .Machine$double.eps` (about `2.22e-14`) for OLS and IV. Use
+`comparison_tolerance = 0` for strict comparisons.
+
+At each null value let `T0` be the identity statistic, `Tg` a permuted statistic,
+and `delta = comparison_tolerance * max(abs(Tg), abs(T0))`. Greater tests count
+`Tg >= T0 - delta`, less tests count `Tg <= T0 + delta`, and two-sided tests
+count `abs(Tg) >= abs(T0) - delta`. Both zero statistics tie, with no absolute
+floor. IV applies this rule to the quadratic statistic, not its square root.
+The same cutoff defines the complete p-value curve and confidence-set inversion.
+
+This small, fully enumerated example compares cutoffs while keeping the design
+and actions fixed. Its output illustrates how to inspect sensitivity, not a
+claim that these cutoffs must produce different results.
+
+```{r comparison-tolerance-sensitivity}
+cutoff_data <- data.frame(x = c(0, 1, 2, 3), y = c(1, 0, 4, 2))
+cutoffs <- c(strict = 0, default = 100 * .Machine$double.eps, wider = 1e-10)
+cutoff_fits <- lapply(cutoffs, function(tolerance) {
+  exactt(y ~ x, cutoff_data, parameter = "x", n_blocks = 2L,
+    studentize = FALSE, optimization = "none",
+    control = exactt_control(
+      comparison_tolerance = tolerance, canonical_ordering = FALSE,
+      permutation_algorithm = "heap"))
+})
+vapply(cutoff_fits, function(value) value$results$x$p_value, numeric(1L))
+lapply(cutoff_fits, confint, level = 0.90)
+```
+
+For sampled or optimized fits, reset seeds and preserve all action and ordering
+settings as well. Report the chosen cutoff and inspect both p-values and full
+confidence sets; a larger cutoff can change endpoints or set topology. Choosing
+a wider cutoff is a sensitivity analysis, not a remedy that certifies a result.
+
+The cutoff is practical near-tie handling, not exact arithmetic or certification
+of general studentized inversion. Projection and root errors can still matter;
+unresolved root cases and undefined denominators produce explicit errors.
+For the bounded integer `keep_x1` guard at null zero, cutoff zero checks strict
+agreement. A positive cutoff checks that exact strict inclusions are preserved;
+it does not establish equality with an exact relaxed-tail oracle or certify
+other null values.
+
+Eligible two-sided affine comparisons use a bounded fast path, with the general
+cutoff engine retained for unsupported or unsafe batches and other cases. The
+path changes computation cost, not the intended decision rule.
+
+## Confidence sets can be disconnected
+
+Do not replace a full confidence set with its outer bounds. The following small
+example has two unbounded components separated by a rejected interval. It is a
+fixed illustration of the returned set geometry, not an estimated frequency of
+this behavior.
+
+```{r disconnected-set}
+set.seed(1)
+small <- data.frame(x = rnorm(16), y = rnorm(16))
+fit_disconnected <- exactt(
+  y ~ x, data = small, parameter = "x",
+  n_blocks = 4L, alpha = 0.10, optimization = "none",
+  control = exactt_control(
+    denominator = "keep_x1",
+    permutation_algorithm = "heap", canonical_ordering = FALSE
+  )
+)
+components <- confint(fit_disconnected, level = 0.90)$x
+components
+stopifnot(nrow(components) == 2L)
+```
+
+Each row reports the lower and upper bounds of one connected component.
+A zero-row result means the set is empty; equal bounds can represent an
+isolated point. In this
+example, the printed summary's convex hull is the whole real line and therefore
+hides the rejected gap. Use `confint()` for the complete result.
+
+```{r disconnected-curve}
+plot(fit_disconnected, variables = "x",
+     plot_args = list(xlim = c(-2, 1), xpd = NA))
+```
+
+Changing the requested confidence level reinverts the stored curve without
+rerunning the permutations or GA:
+
+```{r reinvert}
+confint(fit, level = 0.95)
+```
+
+Selecting several coefficients, or a formula term that expands into several
+model-matrix columns, produces separate marginal tests. It does not provide
+simultaneous coverage of all selected coefficients.
+
+### Structured nuisance projection and near-zero ties
+
+The relative cutoff is not a bound on upstream projection error: it becomes small near a shared zero of tied statistics. In a twelve-row nonconstant-nuisance example, ordinary QR rounding split a whole-line tie, giving a less-tail p-value of 1/6 instead of 1/3 and a false 75% confidence-set hole even at the default cutoff. Increasing the cutoff is not a general repair.
+
+For eligible automatically generated unstudentized and nonpivotal OLS designs, exact equality of rows in the original, undropped nuisance-orbit matrix defines row classes. A modular full-rank certificate can prove that its column space is exactly the class-constant space. The package then residualizes by deterministic compensated class centering. This is a certificate of the subspace over stored binary64 inputs, not exact residual arithmetic.
+
+`diagnostics$row_class_projection` distinguishes an applied certificate from an ineligible or inconclusive fallback. This projection applies to numerator weights computed from a generated group. Resource limits bound this optional path. General reflection symmetry, overflow fallback, studentized accuracy and root exactness are not certified; the cutoff definition and defaults are unchanged.
+
+## Seeds, warm starts, and a replication checklist
+
+When comparing denominator choices with sampling or GA ordering, reset the
+sampling and GA seeds before each fit and use the same design and execution
+settings. The full-group,
+no-GA denominator comparison above has no sampled actions to align.
+
+Parameter-parallel fits use seeds assigned on the master by parameter, so the
+same master seed and parameter configuration can be reproduced across worker
+counts. Serial and parameter-parallel fits use different random sequences.
+GA-level parallel execution is a separate setting and also need not reproduce a
+serial GA trajectory. Enumeration backends can list the same actions in different
+orders, so a seed alone does not identify the same sampled mathematical subset.
+
+For expert reuse, `return_permutation_matrices = TRUE` stores both
+`permutation_indices` and `basis_indices` in each parameter's
+`diagnostics$permutation_structure`, as in the strata example. Supply them
+**together** to a later `exactt_control()` call with `optimization = "none"`.
+GA rejects precomputed matrices because they do not identify the full group. They define the action and take
+precedence over construction settings, but do not restore a previous optimized
+row order. The same active rows, coordinate ordering, tested design, and nuisance
+projection are required. Supplying numerator weights through `x1_annihilated`
+also requires `studentize = FALSE` and `optimization = "none"`. Changes to missing-value exclusions, strata, or nuisance covariates
+generally require reconstruction; shape validation cannot prove a supplied
+transformation scheme or projection valid.
+
+For a reproducible analysis, retain:
+
+1. The data preparation, formula, tested coefficient names, and complete-case
+   sample.
+2. The group, coupling, block configuration, local or joint sampling budget,
+   ordering settings, and full confidence sets.
+3. The sampling seed, GA seed/settings, RNG kind, enumeration backend, and both
+   parameter-level and GA-level execution modes.
+4. The studentization rule and comparison cutoff, package version and session information,
+   plus the source revision for a
+   development version. Record the model assumptions separately from numerical
+   checks and empirical findings.
+
+```{r session-information}
+sessionInfo()
+```
+
+## Computational backend
+
+The default `exactt_control(backend = "auto")` uses native kernels only for
+selected measured hot paths. Use `backend = "R"` to keep the reference routines,
+or `backend = "Rcpp"` to request supported native operations. Each backend
+computes the same OLS or IV test. The fit records its requested backend and retains that
+choice for later randomization-distribution queries.
+
+The kernels preserve the R arithmetic order and checked failure behavior.
+Speedups depend on the sample size and number of permutations. For studentized
+pivotal and `keep_x1` fits, `max_batch_cells` limits the number of cells in a
+variance batch. Backend selection affects exactt's own
+kernels, not compiled operations in dependencies such as GA or BLAS.
+A C++ compiler is needed for
+source installation, but not when a compatible precompiled binary is installed.
+Rcpp and GA remain required; the R backend is a runtime backup, not a
+compiler-free source installation method. Record the backend and package
+version alongside the seed when reporting performance.

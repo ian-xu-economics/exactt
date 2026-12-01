@@ -1,311 +1,522 @@
 
-<!-- README.md is generated from README.Rmd. Please edit that file -->
+<!-- README.md is generated from README.Rmd. Please edit README.Rmd. -->
 
-# exactt<br><img src="man/figures/package-sticker.png" align="right" height="250" />
+# exactt: Randomization-Based Inference for Linear Regression <img src="man/figures/package-sticker.png" align="right" height="200" alt="exactt package sticker" />
 
 <!-- badges: start -->
 
-![Lifecycle:
-experimental](https://img.shields.io/badge/lifecycle-experimental-orange)
+[![Package status:
+development](https://img.shields.io/badge/package_status-development-blue)](NEWS.md)
 <!-- badges: end -->
 
-**Status:** Beta — API may change.
+The `exactt` package uses randomization to test hypotheses and construct
+confidence sets for coefficients in linear and instrumental-variables
+regressions. The test is developed in Guillaume Pouliot’s [An Exact
+t-Test](https://www.econometricsociety.org/publications/econometrica/2026/11/01/An-Exact-t-Test).
+The fast confidence-set calculations used in this package follow Ian
+Xu’s [Fast Test Inversion for Resampling
+Methods](https://arxiv.org/abs/2512.14024).
 
-The `exactt` package tests whether a slope coefficient is equal to some
-null value in multivariate linear regression using the novel method
-described in Pouliot (2026). The package also inverts such a test to
-produce marginally valid confidence intervals.
+**Status:** Development version. The interface may change.
 
-## Authors
+## Authors and citation
 
-- Guillaume Pouliot (<guillaume.pouliot@rice.edu>)
-- Ian Xu (<ix23@cornell.edu>)
+- Ian Xu (<ianxu.econ@gmail.com>)
+- Guillaume Pouliot (<guillaume.pouliot@gmail.com>)
+
+To cite the package, run:
+
+``` r
+citation("exactt")
+```
 
 ## Installation
 
-The `exactt` package is hosted on GitHub at
-<https://github.com/ian-xu-economics/exactt/>. It can be installed using
-the `remotes::install_github()` function:
+Install the package from GitHub:
 
 ``` r
 # install.packages("remotes")
 remotes::install_github("ian-xu-economics/exactt")
 ```
 
-## Attribution
-
-To cite the `exactt` package in publications, use the `citation()`
-function, which provides both the text version and the BibTeX entry for
-referencing:
+Then load it into your R session:
 
 ``` r
-citation("exactt")
-```
-
-## Using `exactt`
-
-After installing `exactt`, we can attach the package to our session
-using the base `library()` function:
-
-``` r
-library("exactt")
-```
-
-## Example Usage: Regular Case
-
-To compute the $(1-\alpha)$ confidence interval, use the `exactt()`
-function. Here’s an example looking at the effect of vitamin C on tooth
-growth in guinea pigs using data from `datasets::ToothGrowth`. We’ll
-investigate the relationship between `supp` (orange juice (OJ) or
-ascorbic acid (VC)) and `dose` (dose in milligrams/day) on `len` (tooth
-length).
-
-``` r
-summary(datasets::ToothGrowth)
-#>       len        supp         dose      
-#>  Min.   : 4.20   OJ:30   Min.   :0.500  
-#>  1st Qu.:13.07   VC:30   1st Qu.:0.500  
-#>  Median :19.25           Median :1.000  
-#>  Mean   :18.81           Mean   :1.167  
-#>  3rd Qu.:25.27           3rd Qu.:2.000  
-#>  Max.   :33.90           Max.   :2.000
-```
-
-Suppose our model is
-$len_i = \beta_0 + \beta_{dose} \times dose_i + \beta_{supp} \times supp_i + \varepsilon_i$.
-We can create a 90% confidence interval by plugging in standard formula
-notation into `exactt()`. The level of significance (alpha) equals 0.1
-here, but if we choose not to specify any additional parameters, then by
-default:
-
-- The number of blocks used equals 5 (`nBlocks = 5`).
-- The confidence interval is constructed for all variables
-  (`variables = NULL`).
-- The number of permutations is equal to
-  (`nPerms = factorial(nBlocks)`).
-- The level of significance equals 0.05 (`alpha = 0.05`).
-- The test statistics are studentized (`studentize = TRUE`).
-- The ordering of the data is not permuted (`permutation = NULL`).
-- The ordering of the data is not optimized (`optimize = FALSE`).
-
-``` r
-exactt.1 <- exactt(model = len ~ dose + supp,
-                   data = datasets::ToothGrowth,
-                   alpha = 0.1)
-
-print(exactt.1, digits = 5)
+library(exactt)
+#>                                                ░██       ░██
+#>                                                ░██       ░██
+#>  ░███████  ░██    ░██  ░██████    ░███████  ░████████ ░████████
+#> ░██    ░██  ░██  ░██        ░██  ░██    ░██    ░██       ░██
+#> ░█████████   ░█████    ░███████  ░██           ░██       ░██
+#> ░██         ░██  ░██  ░██   ░██  ░██    ░██    ░██       ░██
+#>  ░███████  ░██    ░██  ░█████░██  ░███████      ░████     ░████
+#> —————————————It's exact. ——————————————————— Version 0.2.0.9000
 #> 
-#> Exact t-Test (Marginally Valid Tests)
-#> 
+#> Type citation("exactt") for details on citing this R package.
+```
+
+R 4.2.0 or later is required. Installation from source also requires the
+usual R build tools: Rtools on Windows or Xcode Command Line Tools on
+macOS.
+
+## A first example
+
+In ordinary linear regression, the exact t-test is valid in small
+samples under weaker distributional assumptions than the classical
+t-test. The regression errors can be non-normal. Under regularity
+conditions comparable to those for the usual heteroskedasticity-robust
+t-test, the studentized exact t-test is also asymptotically valid under
+heteroskedasticity.
+
+If you are familiar with `lm()`, the basic workflow will look familiar:
+write a model formula, choose the coefficient you care about, and
+inspect the results.
+
+The built-in `ToothGrowth` data record tooth length in 60 guinea pigs
+given different doses and forms of vitamin C. Suppose we want to test
+the coefficient on dose, controlling for supplement type.
+
+``` r
+fit <- exactt(
+  len ~ dose + supp,
+  data = datasets::ToothGrowth,
+  parameter = "dose",
+  n_blocks = 5
+)
+
+fit
 #> Call:
-#> exactt(model = len ~ dose + supp, data = datasets::ToothGrowth, 
-#>     alpha = 0.1)
+#> exactt(formula = len ~ dose + supp, data = datasets::ToothGrowth, 
+#>     parameter = "dose", n_blocks = 5)
+#> 
+#> Sample size: 60 | Randomized observations: 60
+#> Significance level: 5% | Confidence level: 95%
 #> 
 #> Summary:
-#>         Estimate  P-value  Lower Bound  Upper Bound
-#> dose     9.76357  0.07500      3.31768     16.01241
-#> suppVC  -3.70000  0.25833    -10.98448      7.60653
+#>       Estimate  p-value  Lower Bound  Upper Bound  d.f.
+#> dose   9.76357  0.00833      7.27064     12.95127    42
 ```
 
-## Focusing on Specific Variables
+Here, `parameter = "dose"` selects the coefficient to test. The reported
+p-value tests whether that coefficient equals zero. By default, the test
+is two-sided (i.e. `alternative = "two_sided"`) and uses a 5%
+significance level (i.e. `alpha = 0.05`), which corresponds to 95%
+confidence level.
 
-To focus on specific coefficients, set the `variables` parameter. The
-number entered corresponds to the index of the regressors in the model
-(note that the intercept is never counted). For example, set
-`variables = 1` for `dose`, and set `variables = 2` for `supp`.
+The estimated dose coefficient using OLS is about 9.76. The p-value is
+1/120 (about 0.0083), and the 95% confidence set runs from 7.27 to
+12.95.
+
+## Choosing coefficients and model terms
+
+Use coefficient names to select more than one coefficient:
 
 ``` r
-exactt.2 <- exactt(model = len ~ dose + supp,
-                   data = datasets::ToothGrowth,
-                   alpha = 0.1,
-                   variables = 1)
+fit_both <- exactt(
+  len ~ dose + supp,
+  data = datasets::ToothGrowth,
+  parameter = c("dose", "supp"),
+  n_blocks = 5
+)
 
-print(exactt.2, digits = 5)
-#> 
-#> Exact t-Test (Marginally Valid Tests)
-#> 
+fit_both
 #> Call:
-#> exactt(model = len ~ dose + supp, data = datasets::ToothGrowth, 
-#>     alpha = 0.1, variables = 1)
+#> exactt(formula = len ~ dose + supp, data = datasets::ToothGrowth, 
+#>     parameter = c("dose", "supp"), n_blocks = 5)
+#> 
+#> Sample size: 60 | Randomized observations: 60
+#> Significance level: 5% | Confidence level: 95%
 #> 
 #> Summary:
-#>       Estimate  P-value  Lower Bound  Upper Bound
-#> dose   9.76357    0.075      3.31768     16.01241
+#>         Estimate  p-value  Lower Bound  Upper Bound  d.f.
+#> dose     9.76357  0.00833      7.27064     12.95127    42
+#> suppVC  -3.70000  0.01667     -6.64039     -0.69521    42
 ```
 
-This creates a 90% confidence interval for `dose` only. It is equivalent
-to the case where `variables = NULL` (all variables are of interest)
-because these confidence intervals are marginally valid.
+Here, `suppVC` is the coefficient comparing ascorbic acid with the
+reference category, orange juice. The default `parameter` value is
+`NULL`, which tests all non-intercept coefficients.
 
-## Model Flexibility
+Standard R formulas let you include factors, interactions, and
+transformations such as `I(dose^2)`. You can select an entire formula
+term, too: `parameter = "factor(dose)"` tests each coefficient generated
+by that factor, as in the next example.
 
-The `exactt()` function is designed to allow for easy modification of
-your model. For instance, you can treat a variable as categorical,
-include polynomial terms, or apply other transformations directly within
-the model formula. This flexibility helps tailor the analysis to
-specific research questions without needing pre-transformed data. To
-illustrate, consider treating `dose` as a categorical variable to
-explore its discrete impact on tooth length:
+**Confidence intervals apply separately to each coefficient.** Selecting
+several coefficients does not give a joint test or simultaneous
+confidence coverage for all of them.
+
+## Optimizing the ordering
+
+The ordering of observations can affect the results and power of the
+test. By default, the package first sorts the data lexicographically
+using the regressors and, for IV models, the instruments. The default
+`optimization = "basic"` then runs a genetic algorithm (using the `GA`
+package) to find an informative data ordering using only those
+variables.
+
+Here we treat dose as categorical and set a seed (which is included by
+default) to make the search reproducible:
 
 ``` r
-exactt.3 <- exactt(model = len ~ as.factor(dose) + supp,
-                   data = datasets::ToothGrowth,
-                   alpha = 0.1)
+fit_optimized <- exactt(
+  len ~ factor(dose) + supp,
+  data = datasets::ToothGrowth,
+  parameter = "factor(dose)",
+  n_blocks = 5,
+  optimization = "basic",
+  control = exactt_control(
+    optimization_params = list(seed = 31740)
+  )
+)
 
-exactt.3
-#> 
-#> Exact t-Test (Marginally Valid Tests)
-#> 
+fit_optimized
 #> Call:
-#> exactt(model = len ~ as.factor(dose) + supp, data = datasets::ToothGrowth, 
-#>     alpha = 0.1)
+#> exactt(formula = len ~ factor(dose) + supp, data = datasets::ToothGrowth, 
+#>     parameter = "factor(dose)", n_blocks = 5, optimization = "basic", 
+#>     control = exactt_control(optimization_params = list(seed = 31740)))
+#> 
+#> Sample size: 60 | Randomized observations: 60
+#> Significance level: 5% | Confidence level: 95%
 #> 
 #> Summary:
-#>                   Estimate  P-value  Lower Bound  Upper Bound
-#> as.factor(dose)1     9.130    0.050      5.64353     19.12271
-#> as.factor(dose)2    15.495    0.425         -Inf          Inf
-#> suppVC              -3.700    0.450         -Inf          Inf
+#>                Estimate  p-value  Lower Bound  Upper Bound  d.f.
+#> factor(dose)1     9.130  0.00833      5.31882     11.99357    29
+#> factor(dose)2    15.495  0.00833     13.18656     20.64899    25
 ```
 
-The 90% confidence intervals when `dose` equals “2” and `supp` equals
-“VC” is not informative due to suboptimal data ordering, which can
-diminish the statistical power of the test. This issue can be addressed
-by optimizing the data ordering.
+The two dose coefficients compare doses of 1 and 2 with the reference
+dose of 0.5. Each has its own test and confidence interval. The genetic
+algorithm produced narrower confidence intervals on average across
+simulations, but for a given dataset it could produce an interval that
+was wider.
 
-## Optimizing Data Ordering
-
-The confidence intervals produced by the `exactt()` function can change
-with the ordering of the data. Certain data orderings can enhance
-statistical power, particularly when the sample size is small and the
-number of blocks is large. The impact of optimization is even more
-pronounced when dealing with categorical variables, where appropriate
-ordering can substantially increase the test’s power.
-
-The `exactt()` function utilizes a genetic algorithm (provided by the
-`GA::ga()` function) to optimize data ordering. This approach
-systematically explores various data arrangements to find the one that
-maximizes statistical power on average.
-
-## Enabling Optimization
-
-To activate the optimization feature, set `optimize = TRUE`.
-Additionally, `exactt()` allows for the specification of various
-parameters of the `GA::ga()` function to tailor the optimization
-process. For instance, you can limit the number of iterations with
-`maxiter` or specify the seed with `seed` for reproducibility:
+To customize the search, use `optimization = "advanced"` and pass
+genetic algorithm settings through `optimization_params`:
 
 ``` r
-exactt.4 <- exactt(model = len ~ as.factor(dose) + supp,
-                   data = datasets::ToothGrowth,
-                   alpha = 0.1,
-                   optimize = TRUE,
-                   parallel = FALSE,
-                   maxiter = 5,
-                   seed = 2024)
-#> ✔ Optimizing ordering for `as.factor(dose)1`.
-#> GA | iter = 1 | Mean = 2.992124 | Best = 4.942080
-#> GA | iter = 2 | Mean = 2.918368 | Best = 4.993976
-#> GA | iter = 3 | Mean = 2.854717 | Best = 4.993976
-#> GA | iter = 4 | Mean = 2.905434 | Best = 4.993976
-#> GA | iter = 5 | Mean = 3.110752 | Best = 5.467331
-#> ✔ Optimizing ordering for `as.factor(dose)2`.
-#> GA | iter = 1 | Mean = 2.799936 | Best = 5.007930
-#> GA | iter = 2 | Mean = 3.156939 | Best = 5.007930
-#> GA | iter = 3 | Mean = 2.964938 | Best = 5.007930
-#> GA | iter = 4 | Mean = 3.108858 | Best = 5.007930
-#> GA | iter = 5 | Mean = 3.297772 | Best = 5.701716
-#> ✔ Optimizing ordering for `suppVC`.
-#> GA | iter = 1 | Mean = 4.164565 | Best = 6.068181
-#> GA | iter = 2 | Mean = 4.346684 | Best = 7.411765
-#> GA | iter = 3 | Mean = 4.343094 | Best = 7.411765
-#> GA | iter = 4 | Mean = 4.590258 | Best = 7.411765
-#> GA | iter = 5 | Mean = 4.449291 | Best = 7.411765
+fit_custom <- exactt(
+  len ~ factor(dose) + supp,
+  data = datasets::ToothGrowth,
+  parameter = "factor(dose)",
+  n_blocks = 5,
+  optimization = "advanced",
+  control = exactt_control(
+    optimization_params = list(
+      maxiter = 30,
+      run = 20,
+      popSize = 50,
+      monitor = TRUE,
+      seed = 31740
+    )
+  )
+)
+#> ✔ Optimizing ordering for `factor(dose)1`.
+#> GA | iter = 1 | Mean = 2.832822 | Best = 5.515479
+#> GA | iter = 2 | Mean = 3.210697 | Best = 5.515479
+#> GA | iter = 3 | Mean = 3.068694 | Best = 5.515479
+#> GA | iter = 4 | Mean = 3.065203 | Best = 5.515479
+#> GA | iter = 5 | Mean = 3.366227 | Best = 5.515479
+#> GA | iter = 6 | Mean = 3.089988 | Best = 5.515479
+#> GA | iter = 7 | Mean = 3.170106 | Best = 5.515479
+#> GA | iter = 8 | Mean = 3.121583 | Best = 5.515479
+#> GA | iter = 9 | Mean = 2.904656 | Best = 5.515479
+#> GA | iter = 10 | Mean = 3.027243 | Best = 5.515479
+#> GA | iter = 11 | Mean = 3.118531 | Best = 5.515479
+#> GA | iter = 12 | Mean = 3.200546 | Best = 5.515479
+#> GA | iter = 13 | Mean = 3.029428 | Best = 5.515479
+#> GA | iter = 14 | Mean = 2.944623 | Best = 5.515479
+#> GA | iter = 15 | Mean = 3.101025 | Best = 5.515479
+#> GA | iter = 16 | Mean = 2.963274 | Best = 5.515479
+#> GA | iter = 17 | Mean = 3.322875 | Best = 5.515479
+#> GA | iter = 18 | Mean = 3.024175 | Best = 5.515479
+#> GA | iter = 19 | Mean = 3.120043 | Best = 5.515479
+#> GA | iter = 20 | Mean = 3.176631 | Best = 5.515479
+#> ✔ Optimizing ordering for `factor(dose)2`.
+#> GA | iter = 1 | Mean = 2.997295 | Best = 4.154463
+#> GA | iter = 2 | Mean = 3.21569 | Best = 4.87305
+#> GA | iter = 3 | Mean = 2.998404 | Best = 4.873050
+#> GA | iter = 4 | Mean = 3.255638 | Best = 4.873050
+#> GA | iter = 5 | Mean = 3.113693 | Best = 5.090717
+#> GA | iter = 6 | Mean = 3.046291 | Best = 5.217436
+#> GA | iter = 7 | Mean = 3.049363 | Best = 5.217436
+#> GA | iter = 8 | Mean = 3.002024 | Best = 5.217436
+#> GA | iter = 9 | Mean = 3.027588 | Best = 5.217436
+#> GA | iter = 10 | Mean = 3.338474 | Best = 5.217436
+#> GA | iter = 11 | Mean = 3.238990 | Best = 5.217436
+#> GA | iter = 12 | Mean = 3.207437 | Best = 5.217436
+#> GA | iter = 13 | Mean = 2.974006 | Best = 5.217436
+#> GA | iter = 14 | Mean = 3.099231 | Best = 5.217436
+#> GA | iter = 15 | Mean = 3.179589 | Best = 5.217436
+#> GA | iter = 16 | Mean = 3.227998 | Best = 5.217436
+#> GA | iter = 17 | Mean = 2.992788 | Best = 5.217436
+#> GA | iter = 18 | Mean = 3.050681 | Best = 5.217436
+#> GA | iter = 19 | Mean = 3.114108 | Best = 5.217436
+#> GA | iter = 20 | Mean = 3.165851 | Best = 5.217436
+#> GA | iter = 21 | Mean = 3.242241 | Best = 5.628789
+#> GA | iter = 22 | Mean = 3.134891 | Best = 5.628789
+#> GA | iter = 23 | Mean = 3.158040 | Best = 5.628789
+#> GA | iter = 24 | Mean = 2.989756 | Best = 5.628789
+#> GA | iter = 25 | Mean = 3.125921 | Best = 5.628789
+#> GA | iter = 26 | Mean = 2.955678 | Best = 5.628789
+#> GA | iter = 27 | Mean = 2.986757 | Best = 5.972660
+#> GA | iter = 28 | Mean = 2.867614 | Best = 5.972660
+#> GA | iter = 29 | Mean = 2.908037 | Best = 5.972660
+#> GA | iter = 30 | Mean = 2.957278 | Best = 5.972660
 
-print(exactt.4, digits = 5)
-#> 
-#> Exact t-Test (Marginally Valid Tests)
-#> 
+fit_custom
 #> Call:
-#> exactt(model = len ~ as.factor(dose) + supp, data = datasets::ToothGrowth, 
-#>     alpha = 0.1, optimize = TRUE, seed = 2024, parallel = FALSE, 
-#>     maxiter = 5)
+#> exactt(formula = len ~ factor(dose) + supp, data = datasets::ToothGrowth, 
+#>     parameter = "factor(dose)", n_blocks = 5, optimization = "advanced", 
+#>     control = exactt_control(optimization_params = list(maxiter = 30, 
+#>         run = 20, popSize = 50, monitor = TRUE, seed = 31740)))
+#> 
+#> Sample size: 60 | Randomized observations: 60
+#> Significance level: 5% | Confidence level: 95%
 #> 
 #> Summary:
-#>                   Estimate  P-value  Lower Bound  Upper Bound
-#> as.factor(dose)1     9.130  0.00833      4.44096     12.06245
-#> as.factor(dose)2    15.495  0.00833     14.30794     16.97312
-#> suppVC              -3.700  0.01667     -6.61671     -3.59551
+#>                Estimate  p-value  Lower Bound  Upper Bound  d.f.
+#> factor(dose)1     9.130  0.00833      5.31882     11.99357    29
+#> factor(dose)2    15.495  0.00833     11.73200     19.29498    25
 ```
 
-Note that by optimizing the data ordering, `exactt()` is now able to
-construct informative 90% confidence intervals for each category of
-`dose` and `supp` when they equal “2” and “VC” respectively.
-Furthermore, the detailed results of the optimization process, including
-the genetic algorithm’s configurations and outcomes for each variable,
-are stored in the `exactt.4$gaResults`. For instance, to review a
-summary of the genetic algorithm’s performance for the `suppVC`
-variable, use:
+| Setting   | What it controls                                                                            |
+|:----------|:--------------------------------------------------------------------------------------------|
+| `maxiter` | Maximum number of search iterations (generations).                                          |
+| `run`     | Stop after this many consecutive iterations without improving the best search score.        |
+| `popSize` | Number of candidate orderings in each generation.                                           |
+| `monitor` | `TRUE` prints progress; `FALSE` runs quietly.                                               |
+| `seed`    | Makes the randomized search reproducible with the same settings. Set to `31740` by default. |
+
+These are arguments to the [GA package’s `ga()`
+function](https://cran.r-project.org/web/packages/GA/refman/GA.html), so
+use its parameter names. The `"basic"` search fixes `maxiter` at 10;
+`"advanced"` defaults to 100 and lets you change it. Both allow
+`monitor`. More iterations or a larger population generally take longer.
+These settings control the ordering search; the permutation counts are
+set separately.
+
+To preserve the supplied row order, use both `optimization = "none"` and
+`control = exactt_control(canonical_ordering = FALSE)`.
+
+## Permutations within strata
+
+The exact t-test works by permuting observations. Sometimes observations
+should only be permuted within some group, such as sites or experimental
+strata. Use `block_config` to name those strata and choose the number of
+blocks within each one. Observations stay in their own stratum
+throughout the permutations and any ordering optimization.
+
+For illustration, suppose we want to rearrange observations separately
+within each supplement type in `ToothGrowth`, while testing the dose
+coefficient:
 
 ``` r
-exactt.4$gaResults$suppVC@summary
-#>           max     mean       q3   median       q1      min
-#> [1,] 6.068181 4.164565 5.062314 4.052930 3.469694 2.298845
-#> [2,] 7.411765 4.346684 5.408912 4.393609 3.322604 2.151261
-#> [3,] 7.411765 4.343094 5.290857 4.175537 3.463937 1.098294
-#> [4,] 7.411765 4.590258 5.369748 4.549311 3.632077 1.740592
-#> [5,] 7.411765 4.449291 5.265123 4.493028 3.824316 1.774685
-```
+strata <- data.frame(
+  supp = c("OJ", "VC"),
+  n_blocks = 5
+)
 
-### Note on Optimization Effects
+fit_synchronized <- exactt(
+  len ~ dose + supp,
+  data = datasets::ToothGrowth,
+  parameter = "dose",
+  block_config = strata
+)
 
-While optimization generally improves statistical power, it is essential
-to remember that it increases the average power and may not universally
-reduce the confidence interval’s width in every instance.
-
-## Example Usage: IV Case
-
-The `exactt()` function is capable of handling models with instrumental
-variables (IV). In Example 15.5 of Wooldridge (2020), Wooldridge
-reanalyzes Mroz (1987). This example explores the impact of education
-(`educ`) on `log(wage)`, using parental education levels—mother’s
-education (`motheduc`) and father’s education (`fatheduc`)—as
-instruments. The model controls for experience (`exper`) and its square
-(`expersq`), with education being the primary variable of interest,
-hence we set variables = 1. Optionally, as before, we can optimize the
-data ordering to enhance statistical power.
-
-``` r
-exactt.iv <- exactt(model = lwage ~ educ + exper + expersq | exper + expersq + motheduc + fatheduc,
-                    data = wooldridge::mroz,
-                    variables = 1,
-                    optimize = TRUE,
-                    parallel = FALSE,
-                    maxiter = 10,
-                    monitor = TRUE,
-                    seed = 31740)
-#> ✔ Optimizing ordering for `educ`.
-#> GA | iter = 1 | Mean = 2653027 | Best = 3095490
-#> GA | iter = 2 | Mean = 2700054 | Best = 3095490
-#> GA | iter = 3 | Mean = 2734650 | Best = 3095490
-#> GA | iter = 4 | Mean = 2729035 | Best = 3095490
-#> GA | iter = 5 | Mean = 2745544 | Best = 3167506
-#> GA | iter = 6 | Mean = 2768499 | Best = 3167506
-#> GA | iter = 7 | Mean = 2704935 | Best = 3167506
-#> GA | iter = 8 | Mean = 2722396 | Best = 3167506
-#> GA | iter = 9 | Mean = 2742183 | Best = 3167506
-#> GA | iter = 10 | Mean = 2693768 | Best = 3167506
-
-exactt.iv
-#> 
-#> Exact t-Test (Marginally Valid Tests)
-#> 
+fit_synchronized
 #> Call:
-#> exactt(model = lwage ~ educ + exper + expersq | exper + expersq + 
-#>     motheduc + fatheduc, data = wooldridge::mroz, variables = 1, 
-#>     optimize = TRUE, seed = 31740, parallel = FALSE, maxiter = 10, 
-#>     monitor = TRUE)
+#> exactt(formula = len ~ dose + supp, data = datasets::ToothGrowth, 
+#>     parameter = "dose", block_config = strata)
+#> 
+#> Sample size: 60 | Randomized observations: 60
+#> Significance level: 5% | Confidence level: 95%
 #> 
 #> Summary:
-#>       Estimate  P-value  Lower Bound  Upper Bound
-#> educ    0.0614  0.18333     -0.04061      0.13679
+#>       Estimate  p-value  Lower Bound  Upper Bound  d.f.
+#> dose   9.76357  0.00833      7.72772      11.9432    58
 ```
+
+Include the stratum variable in the model formula as well as in
+`block_config`. Here, `supp` both controls for supplement type and
+identifies the strata. Each group has 30 observations divided into five
+blocks of six.
+
+### Synchronized or unsynchronized?
+
+When you omit `stratum_coupling`, `exactt()` chooses how to combine
+permutations based on the number of blocks in each stratum.
+
+| Setting            | Used by default when                  | How it works                                                                                                     |
+|--------------------|---------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| `"synchronized"`   | All strata have the same block count. | A single permutation acts in every stratum. For example, blocks 1 and 2 swap together in both supplement groups. |
+| `"unsynchronized"` | Block counts differ.                  | Each stratum permutes its own blocks independently. The full scheme uses every combination of permutations.      |
+
+With five blocks in each supplement group, the default gives
+`factorial(5) = 120` shared rearrangements. If the design allows the
+groups to permute independently, you can set
+`stratum_coupling = "unsynchronized"` even when their block counts
+match.
+
+With five blocks in the OJ group and four in the VC group, `exactt()`
+automatically uses `stratum_coupling = "unsynchronized"`. The VC group
+contributes four blocks of seven observations, with its two remaining
+observations held fixed. The full scheme gives `120 * 24 = 2880`
+combinations.
+
+``` r
+strata_unequal <- data.frame(
+  supp = c("OJ", "VC"),
+  n_blocks = c(5, 4)
+)
+
+fit_unsynchronized <- exactt(
+  len ~ dose + supp,
+  data = datasets::ToothGrowth,
+  parameter = "dose",
+  block_config = strata_unequal
+)
+
+fit_unsynchronized
+#> Call:
+#> exactt(formula = len ~ dose + supp, data = datasets::ToothGrowth, 
+#>     parameter = "dose", block_config = strata_unequal)
+#> 
+#> Sample size: 60 | Randomized observations: 58
+#> Significance level: 5% | Confidence level: 95%
+#> 
+#> Summary:
+#>       Estimate  p-value  Lower Bound  Upper Bound  d.f.
+#> dose   9.76357  0.00035      7.51474     11.98691    58
+```
+
+## Reading the confidence set
+
+A confidence set is usually a single interval. In that case, the lower
+and upper bounds in the printed summary are all you need. For the
+unsynchronized fit above, `confint()` gives the same 95% interval for
+the dose coefficient.
+
+``` r
+confint(fit_unsynchronized)
+#> $dose
+#>   lower_bound upper_bound
+#> 1    7.514736    11.98691
+```
+
+If a confidence set consists of separate intervals, printing the fit or
+its `summary()` shows the lower bound of the first interval and the
+upper bound of the last. These bounds describe the convex hull of the
+confidence set, which spans the gaps between intervals. An `Alert` below
+the table names each affected coefficient. If the set for `dose` were
+disjoint, you would see this message.
+
+``` text
+Alert:
+Confidence sets are disjoint for: dose.
+The printed lower and upper bounds are the convex hull of each confidence set.
+```
+
+For example, if the intervals are \[1, 2\] and \[4, 5\], the summary
+shows the outer bounds of 1 and 5. The test rejects values in the gap
+between 2 and 4. When you see the alert, use `confint()` at the
+displayed confidence level to see one row per interval. An upper bound
+of `Inf` means the interval is unbounded above.
+
+To get the 90% confidence set without refitting the model, pass
+`level = 0.90` to `confint()`.
+
+``` r
+confint(fit_unsynchronized, level = 0.90)
+#> $dose
+#>   lower_bound upper_bound
+#> 1    7.964141    11.59233
+```
+
+You can also see this confidence set on the p-value plot.
+
+``` r
+plot(fit_unsynchronized, alpha = 0.10)
+```
+
+<img src="man/figures/readme-pvalue-curve-1.png" alt="P-value curve for the dose coefficient under unsynchronized permutations, with the 90 percent confidence set shaded." width="100%" />
+
+The horizontal axis shows hypothesized values of the dose coefficient.
+For each value, the curve gives the p-value for testing that hypothesis.
+The shaded region marks the values with p-values above 0.10. Those
+values form the 90% confidence set.
+
+## Instrumental variables
+
+For IV models, place the instruments after `|`, using the same formula
+convention as `ivreg`. Exogenous controls appear on both sides of `|`.
+
+This example uses the optional `wooldridge` package. It estimates a wage
+equation with education as the coefficient of interest and parental
+education as instruments, controlling for experience and its square.
+
+``` r
+# install.packages("wooldridge")
+fit_iv <- exactt(
+  lwage ~ educ + exper + expersq |
+    exper + expersq + motheduc + fatheduc,
+  data = wooldridge::mroz,
+  parameter = "educ"
+)
+
+summary(fit_iv)
+#> Call:
+#> exactt(formula = lwage ~ educ + exper + expersq | exper + expersq + 
+#>     motheduc + fatheduc, data = wooldridge::mroz, parameter = "educ")
+#> 
+#> Sample size: 428 | Randomized observations: 425
+#> Significance level: 5% | Confidence level: 95%
+#> 
+#> Summary:
+#>       Estimate  p-value  Lower Bound  Upper Bound  d.f.
+#> educ    0.0614      0.1     -0.01347      0.12403   393
+```
+
+IV inference uses the default two-sided test.
+
+## Settings you are likely to use
+
+| Argument           | Default       | What it controls                                                                                                                   |
+|--------------------|---------------|------------------------------------------------------------------------------------------------------------------------------------|
+| `parameter`        | `NULL`        | Selects coefficients by name or formula term. With `NULL`, `exactt()` tests all non-intercept coefficients.                        |
+| `alpha`            | `0.05`        | Sets the significance level. `0.05` gives 95% confidence sets and `0.10` gives 90% confidence sets.                                |
+| `studentize`       | `TRUE`        | Uses an estimated standard deviation for OLS or a covariance matrix for IV. Set to `FALSE` to turn off studentization.             |
+| `n_blocks`         | `NULL`        | Sets the whole-sample block count. With `NULL`, `exactt()` chooses it from the sample size and model dimensions.                   |
+| `block_config`     | `NULL`        | Specifies the strata and their block counts. With `NULL`, `exactt()` treats the whole sample as one stratum.                       |
+| `stratum_coupling` | `NULL`        | With `NULL`, `exactt()` uses `"synchronized"` when all strata have the same block count and `"unsynchronized"` when counts differ. |
+| `optimization`     | `"basic"`     | Runs a basic ordering search. Use `"none"` to skip the search or `"advanced"` to customize it.                                     |
+| `alternative`      | `"two_sided"` | Selects a two-sided test. OLS also supports `"less"` and `"greater"` for one-sided tests.                                          |
+
+See `?exactt` and `?exactt_control` for additional options.
+
+Note that more blocks generally mean more rearrangements and more
+computation. In the first example, five blocks give 120 possible block
+permutations. Choose the rearrangement scheme to suit the model and
+data; a larger number of blocks does not automatically make an analysis
+better. In the studentized exact t-test case, a larger number of blocks
+supports asymptotic validity under conditional heteroskedasticity.
+However, using more blocks can reduce power because adjusting for more
+permutations of the controls can leave less variation in the regressor
+being tested. See [Pouliot, Supplementary Appendix, Section
+6](https://doi.org/10.3982/ECTA22545).
+
+## When is the method appropriate?
+
+The finite-sample guarantee depends on the regression errors being
+*exchangeable* under the rearrangements used by the test. Roughly, the
+allowed rearrangements must leave their joint distribution unchanged.
+For ordinary regression, independent and identically distributed errors
+conditional on the regressors are one familiar sufficient case; note
+that the errors need not be normally distributed. The papers cited in
+the introduction below provide the mathematical background.
+
+## Questions and bugs
+
+For questions or bug reports, please [open a GitHub
+issue](https://github.com/ian-xu-economics/exactt/issues), ideally with
+a small reproducible example and your `sessionInfo()`.
