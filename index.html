@@ -105,7 +105,7 @@
 <span><span class="co">#&gt; ░█████████   ░█████    ░███████  ░██           ░██       ░██</span></span>
 <span><span class="co">#&gt; ░██         ░██  ░██  ░██   ░██  ░██    ░██    ░██       ░██</span></span>
 <span><span class="co">#&gt;  ░███████  ░██    ░██  ░█████░██  ░███████      ░████     ░████</span></span>
-<span><span class="co">#&gt; —————————————It's exact. ——————————————————— Version 0.2.0.9000</span></span>
+<span><span class="co">#&gt; —————————————It's exact. ——————————————————— Version 0.2.0.9001</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Type citation("exactt") for details on citing this R package.</span></span></code></pre></div>
 <p>R 4.2.0 or later is required. Installation from source also requires the usual R build tools: Rtools on Windows or Xcode Command Line Tools on macOS.</p>
@@ -113,21 +113,20 @@
 <div class="section level2">
 <h2 id="a-first-example">A first example<a class="anchor" aria-label="anchor" href="#a-first-example"></a>
 </h2>
-<p>In ordinary linear regression, the exact t-test is valid in small samples under weaker distributional assumptions than the classical t-test. The regression errors can be non-normal. Under regularity conditions comparable to those for the usual heteroskedasticity-robust t-test, the studentized exact t-test is also asymptotically valid under heteroskedasticity.</p>
+<p>In ordinary linear regression, the exact t-test is valid in small samples under weaker distributional assumptions than the classical t-test—the regression errors can be non-normal. Under regularity conditions comparable to those for the usual heteroskedasticity-robust t-test, the studentized exact t-test is also asymptotically valid under heteroskedasticity.</p>
 <p>If you are familiar with <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm()</a></code>, the basic workflow will look familiar: write a model formula, choose the coefficient you care about, and inspect the results.</p>
 <p>The built-in <code>ToothGrowth</code> data record tooth length in 60 guinea pigs given different doses and forms of vitamin C. Suppose we want to test the coefficient on dose, controlling for supplement type.</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
-<span>  <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>,</span>
+<span>  formula <span class="op">=</span> <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>,</span>
 <span>  data <span class="op">=</span> <span class="fu">datasets</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/r/datasets/ToothGrowth.html" class="external-link">ToothGrowth</a></span>,</span>
-<span>  parameter <span class="op">=</span> <span class="st">"dose"</span>,</span>
-<span>  n_blocks <span class="op">=</span> <span class="fl">5</span></span>
+<span>  parameter <span class="op">=</span> <span class="st">"dose"</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">fit</span></span>
 <span><span class="co">#&gt; Call:</span></span>
 <span><span class="co">#&gt; exactt(formula = len ~ dose + supp, data = datasets::ToothGrowth, </span></span>
-<span><span class="co">#&gt;     parameter = "dose", n_blocks = 5)</span></span>
+<span><span class="co">#&gt;     parameter = "dose")</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Sample size: 60 | Randomized observations: 60</span></span>
 <span><span class="co">#&gt; Significance level: 5% | Confidence level: 95%</span></span>
@@ -144,16 +143,15 @@
 <p>Use coefficient names to select more than one coefficient:</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit_both</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
-<span>  <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>,</span>
+<span>  formula <span class="op">=</span> <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>,</span>
 <span>  data <span class="op">=</span> <span class="fu">datasets</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/r/datasets/ToothGrowth.html" class="external-link">ToothGrowth</a></span>,</span>
-<span>  parameter <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"dose"</span>, <span class="st">"supp"</span><span class="op">)</span>,</span>
-<span>  n_blocks <span class="op">=</span> <span class="fl">5</span></span>
+<span>  parameter <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"dose"</span>, <span class="st">"supp"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">fit_both</span></span>
 <span><span class="co">#&gt; Call:</span></span>
 <span><span class="co">#&gt; exactt(formula = len ~ dose + supp, data = datasets::ToothGrowth, </span></span>
-<span><span class="co">#&gt;     parameter = c("dose", "supp"), n_blocks = 5)</span></span>
+<span><span class="co">#&gt;     parameter = c("dose", "supp"))</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Sample size: 60 | Randomized observations: 60</span></span>
 <span><span class="co">#&gt; Significance level: 5% | Confidence level: 95%</span></span>
@@ -173,10 +171,9 @@
 <p>Here we treat dose as categorical and set a seed (which is included by default) to make the search reproducible:</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit_optimized</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
-<span>  <span class="va">len</span> <span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">dose</span><span class="op">)</span> <span class="op">+</span> <span class="va">supp</span>,</span>
+<span>  formula <span class="op">=</span> <span class="va">len</span> <span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">dose</span><span class="op">)</span> <span class="op">+</span> <span class="va">supp</span>,</span>
 <span>  data <span class="op">=</span> <span class="fu">datasets</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/r/datasets/ToothGrowth.html" class="external-link">ToothGrowth</a></span>,</span>
 <span>  parameter <span class="op">=</span> <span class="st">"factor(dose)"</span>,</span>
-<span>  n_blocks <span class="op">=</span> <span class="fl">5</span>,</span>
 <span>  optimization <span class="op">=</span> <span class="st">"basic"</span>,</span>
 <span>  control <span class="op">=</span> <span class="fu"><a href="reference/exactt_control.html">exactt_control</a></span><span class="op">(</span></span>
 <span>    optimization_params <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>seed <span class="op">=</span> <span class="fl">31740</span><span class="op">)</span></span>
@@ -186,8 +183,7 @@
 <span><span class="va">fit_optimized</span></span>
 <span><span class="co">#&gt; Call:</span></span>
 <span><span class="co">#&gt; exactt(formula = len ~ factor(dose) + supp, data = datasets::ToothGrowth, </span></span>
-<span><span class="co">#&gt;     parameter = "factor(dose)", n_blocks = 5, optimization = "basic", </span></span>
-<span><span class="co">#&gt;     control = exactt_control(optimization_params = list(seed = 31740)))</span></span>
+<span><span class="co">#&gt;     parameter = "factor(dose)", optimization = "basic", control = exactt_control(optimization_params = list(seed = 31740)))</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Sample size: 60 | Randomized observations: 60</span></span>
 <span><span class="co">#&gt; Significance level: 5% | Confidence level: 95%</span></span>
@@ -200,10 +196,9 @@
 <p>To customize the search, use <code>optimization = "advanced"</code> and pass genetic algorithm settings through <code>optimization_params</code>:</p>
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit_custom</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
-<span>  <span class="va">len</span> <span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">dose</span><span class="op">)</span> <span class="op">+</span> <span class="va">supp</span>,</span>
+<span>  formula <span class="op">=</span> <span class="va">len</span> <span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">dose</span><span class="op">)</span> <span class="op">+</span> <span class="va">supp</span>,</span>
 <span>  data <span class="op">=</span> <span class="fu">datasets</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/r/datasets/ToothGrowth.html" class="external-link">ToothGrowth</a></span>,</span>
 <span>  parameter <span class="op">=</span> <span class="st">"factor(dose)"</span>,</span>
-<span>  n_blocks <span class="op">=</span> <span class="fl">5</span>,</span>
 <span>  optimization <span class="op">=</span> <span class="st">"advanced"</span>,</span>
 <span>  control <span class="op">=</span> <span class="fu"><a href="reference/exactt_control.html">exactt_control</a></span><span class="op">(</span></span>
 <span>    optimization_params <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
@@ -271,8 +266,7 @@
 <span><span class="va">fit_custom</span></span>
 <span><span class="co">#&gt; Call:</span></span>
 <span><span class="co">#&gt; exactt(formula = len ~ factor(dose) + supp, data = datasets::ToothGrowth, </span></span>
-<span><span class="co">#&gt;     parameter = "factor(dose)", n_blocks = 5, optimization = "advanced", </span></span>
-<span><span class="co">#&gt;     control = exactt_control(optimization_params = list(maxiter = 30, </span></span>
+<span><span class="co">#&gt;     parameter = "factor(dose)", optimization = "advanced", control = exactt_control(optimization_params = list(maxiter = 30, </span></span>
 <span><span class="co">#&gt;         run = 20, popSize = 50, monitor = TRUE, seed = 31740)))</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Sample size: 60 | Randomized observations: 60</span></span>
@@ -321,7 +315,7 @@
 <div class="section level2">
 <h2 id="permutations-within-strata">Permutations within strata<a class="anchor" aria-label="anchor" href="#permutations-within-strata"></a>
 </h2>
-<p>The exact t-test works by permuting observations. Sometimes observations should only be permuted within some group, such as sites or experimental strata. Use <code>block_config</code> to name those strata and choose the number of blocks within each one. Observations stay in their own stratum throughout the permutations and any ordering optimization.</p>
+<p>By default, <code><a href="reference/exactt.html">exactt()</a></code> permutes equal-sized blocks of observations. Observations keep their order within each block, and any observations left over stay fixed. When the whole sample forms one stratum, <code><a href="reference/exactt.html">exactt()</a></code> chooses the number of blocks from the sample size and model dimensions. When permutations must stay within groups, such as study sites, you supply the block count for each stratum in the <code>n_blocks</code> column of <code>block_config</code>. Any ordering optimization also stays within strata.</p>
 <p>For illustration, suppose we want to rearrange observations separately within each supplement type in <code>ToothGrowth</code>, while testing the dose coefficient:</p>
 <div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">strata</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
@@ -330,7 +324,7 @@
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">fit_synchronized</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
-<span>  <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>,</span>
+<span>  formula <span class="op">=</span> <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>,</span>
 <span>  data <span class="op">=</span> <span class="fu">datasets</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/r/datasets/ToothGrowth.html" class="external-link">ToothGrowth</a></span>,</span>
 <span>  parameter <span class="op">=</span> <span class="st">"dose"</span>,</span>
 <span>  block_config <span class="op">=</span> <span class="va">strata</span></span>
@@ -351,7 +345,7 @@
 <div class="section level3">
 <h3 id="synchronized-or-unsynchronized">Synchronized or unsynchronized?<a class="anchor" aria-label="anchor" href="#synchronized-or-unsynchronized"></a>
 </h3>
-<p>When you omit <code>stratum_coupling</code>, <code><a href="reference/exactt.html">exactt()</a></code> chooses how to combine permutations based on the number of blocks in each stratum.</p>
+<p>We recommend choosing block counts that give at least 100 permutations in total, including the original ordering. With 100 permutations, for example, p-values are multiples of 0.01. The total depends on how you combine the permutations across strata. When you omit <code>stratum_coupling</code>, <code><a href="reference/exactt.html">exactt()</a></code> chooses how to combine them based on the block counts.</p>
 <table class="table">
 <colgroup>
 <col width="11%">
@@ -376,7 +370,7 @@
 </tr>
 </tbody>
 </table>
-<p>With five blocks in each supplement group, the default gives <code>factorial(5) = 120</code> shared rearrangements. If the design allows the groups to permute independently, you can set <code>stratum_coupling = "unsynchronized"</code> even when their block counts match.</p>
+<p>With five blocks in each supplement group, the default gives <code>factorial(5) = 120</code> permutations. If the design allows the groups to permute independently, you can set <code>stratum_coupling = "unsynchronized"</code> even when their block counts match.</p>
 <p>With five blocks in the OJ group and four in the VC group, <code><a href="reference/exactt.html">exactt()</a></code> automatically uses <code>stratum_coupling = "unsynchronized"</code>. The VC group contributes four blocks of seven observations, with its two remaining observations held fixed. The full scheme gives <code>120 * 24 = 2880</code> combinations.</p>
 <div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">strata_unequal</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
@@ -385,7 +379,7 @@
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">fit_unsynchronized</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
-<span>  <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>,</span>
+<span>  formula <span class="op">=</span> <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>,</span>
 <span>  data <span class="op">=</span> <span class="fu">datasets</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/r/datasets/ToothGrowth.html" class="external-link">ToothGrowth</a></span>,</span>
 <span>  parameter <span class="op">=</span> <span class="st">"dose"</span>,</span>
 <span>  block_config <span class="op">=</span> <span class="va">strata_unequal</span></span>
@@ -438,7 +432,7 @@ The printed lower and upper bounds are the convex hull of each confidence set.</
 <div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># install.packages("wooldridge")</span></span>
 <span><span class="va">fit_iv</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
-<span>  <span class="va">lwage</span> <span class="op">~</span> <span class="va">educ</span> <span class="op">+</span> <span class="va">exper</span> <span class="op">+</span> <span class="va">expersq</span> <span class="op">|</span></span>
+<span>  formula <span class="op">=</span> <span class="va">lwage</span> <span class="op">~</span> <span class="va">educ</span> <span class="op">+</span> <span class="va">exper</span> <span class="op">+</span> <span class="va">expersq</span> <span class="op">|</span> </span>
 <span>    <span class="va">exper</span> <span class="op">+</span> <span class="va">expersq</span> <span class="op">+</span> <span class="va">motheduc</span> <span class="op">+</span> <span class="va">fatheduc</span>,</span>
 <span>  data <span class="op">=</span> <span class="fu">wooldridge</span><span class="fu">::</span><span class="va"><a href="https://justinmshea.github.io/wooldridge/reference/mroz.html" class="external-link">mroz</a></span>,</span>
 <span>  parameter <span class="op">=</span> <span class="st">"educ"</span></span>
@@ -515,7 +509,7 @@ The printed lower and upper bounds are the convex hull of each confidence set.</
 </tbody>
 </table>
 <p>See <code><a href="reference/exactt.html">?exactt</a></code> and <code><a href="reference/exactt_control.html">?exactt_control</a></code> for additional options.</p>
-<p>Note that more blocks generally mean more rearrangements and more computation. In the first example, five blocks give 120 possible block permutations. Choose the rearrangement scheme to suit the model and data; a larger number of blocks does not automatically make an analysis better. In the studentized exact t-test case, a larger number of blocks supports asymptotic validity under conditional heteroskedasticity. However, using more blocks can reduce power because adjusting for more permutations of the controls can leave less variation in the regressor being tested. See <a href="https://doi.org/10.3982/ECTA22545" class="external-link">Pouliot, Supplementary Appendix, Section 6</a>.</p>
+<p>More blocks generally mean more rearrangements and more computation. Choose the rearrangement scheme to suit the model and data; a larger number of blocks does not automatically make an analysis better. In the studentized exact t-test case, a larger number of blocks supports asymptotic validity under conditional heteroskedasticity. However, using more blocks can reduce power because adjusting for more permutations of the controls can leave less variation in the regressor being tested. See <a href="https://doi.org/10.3982/ECTA22545" class="external-link">Pouliot, Supplementary Appendix, Section 6</a>.</p>
 </div>
 <div class="section level2">
 <h2 id="when-is-the-method-appropriate">When is the method appropriate?<a class="anchor" aria-label="anchor" href="#when-is-the-method-appropriate"></a>
