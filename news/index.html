@@ -53,7 +53,8 @@
 
     <div class="section level2">
 <h2 class="page-header" data-toc-text="0.2.0.9000" id="exactt-0209000-development">exactt 0.2.0.9000 (development)<a class="anchor" aria-label="anchor" href="#exactt-0209000-development"></a></h2>
-<ul><li><p>Cyclic block permutations now support continuous tested covariates and do not require every stratum to contain all tested covariate values.</p></li>
+<ul><li><p>Strict unstudentized IV uses the same quadratic root solver as pivotal IV. It no longer drops real roots or changes confidence sets solely because the comparison coefficients are small after a common rescaling.</p></li>
+<li><p>Cyclic block permutations now support continuous tested covariates and do not require every stratum to contain all tested covariate values.</p></li>
 <li><p>Pivotal IV now returns a p-value of 1 at every null when the excluded instruments encode all contrasts among complete package-generated blocks. Synchronized strata can share the same block contrasts with a nuisance intercept. Both couplings can use separate within-stratum contrasts when the nuisance design includes the stratum means. The identity covariance must be nonsingular. Previously, rounding could break exact ties and exclude zero from the confidence set.</p></li>
 <li><p>OLS now checks whether the nuisance orbit absorbs the outcome. With a generated group and package-computed weights, unstudentized OLS returns a p-value of 1 at zero and uses the score slopes at other null values. Studentized OLS reports that the statistic is undefined at zero (0/0).</p></li>
 <li><p>IV now checks the numerical rank of the excluded instruments after nuisance projection. If all instruments are absorbed, unstudentized IV returns zero statistics and a p-value of 1 at every null. Pivotal IV reports a singular covariance if the projected instruments lose rank.</p></li>
