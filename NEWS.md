@@ -1,5 +1,9 @@
 # exactt 0.2.0.9000 (development)
 
+* Strict unstudentized IV uses the same quadratic root solver as pivotal IV.
+  It no longer drops real roots or changes confidence sets solely because
+  the comparison coefficients are small after a common rescaling.
+
 * Cyclic block permutations now support continuous tested covariates and
   do not require every stratum to contain all tested covariate values.
 
