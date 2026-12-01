@@ -121,9 +121,13 @@ test_that("IV identification uses the dimensions of the instrument-regressor cro
   v <- rep(c(-1, 1), 4)
   h <- rep(c(-1, -1, 1, 1), 2)
   z <- v + 2^-14 * h
-  x <- z + rep(c(-1, 1), each = 4)
+  # This residual is orthogonal to both instruments. Keeping it small reduces
+  # first-stage roundoff while preserving the instrument-regressor cross-product.
+  x <- z + 2^-14 * rep(c(-1, 1), each = 4)
   data <- data.frame(y = h, x, v, z)
   fit <- exactt:::.construct_global_model_matrices(y ~ x + v | z + v, data)
+  # The former fixed rank tolerance would still reject this identified model.
+  expect_identical(qr(crossprod(fit$Z, fit$X), tol = 1e-7)$rank, 2L)
   # The first stage projects x to z. Then h = 2^14 * (z - v).
   expect_equal(fit$coefficients, c("(Intercept)" = 0, x = 2^14, v = -(2^14)),
                tolerance = 1e-8)
