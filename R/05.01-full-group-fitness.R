@@ -5,8 +5,7 @@
                                       stratum_coupling = "synchronized") {
   if (!(permutation_group %in% c("non_overlapping", "cyclic"))) {
     .abort("Full-group ordering requires a generated permutation group. ",
-           "Precomputed matrices do not identify the full group; use ",
-           "`optimization = \"none\"` with those matrices.", call. = FALSE)
+           "Use explicit column averaging for supplied indices.", call. = FALSE)
   }
   .check_scalar_integer(n_obs, "n_obs", lower = 1L)
   n_obs <- as.integer(n_obs)
@@ -79,10 +78,27 @@
   result
 }
 
-# Average raw scalar slope gap, including identity with gap zero. The user's
-# objective excludes group-fixed positions from both nuisance adjustment and
-# scoring. Candidate orders may place different records at those positions.
-# Do not normalize or replace this cross-product by a squared norm.
+# Fit the nuisance design on all rows before restricting the score to the
+# fixed positions. A permutation contrast on these positions would be zero.
+.compute_ordering_fixed_fitness <- function(inputs, fixed_rows, objective) {
+  adjusted <- .compute_ordering_adjusted_z(
+    inputs$z_full, inputs$x2_full, inputs$permutation_basis_indices_full,
+    inputs$nonpermuted_cols
+  )
+  score <- crossprod(adjusted[fixed_rows, , drop = FALSE],
+                     inputs$x1_full[fixed_rows, , drop = FALSE])
+  value <- if (objective == "quadratic") sum(score^2) else as.numeric(score)
+  if (length(value) != 1L) {
+    .abort("The full-group slope-gap objective requires scalar score inputs.", call. = FALSE)
+  }
+  if (!is.finite(value)) {
+    .abort("The fixed ordering score overflowed. Rescale the design.", call. = FALSE)
+  }
+  value
+}
+
+# Average raw scalar slope gap, including identity with gap zero. Both the
+# nuisance adjustment and the gap use only positions moved by the group.
 .compute_full_group_slope_fitness <- function(x1, x2, z,
                                                permutation_basis_indices,
                                                nonpermuted_cols,
@@ -92,15 +108,8 @@
   }
   active <- which(group_average$orbit_size[group_average$orbit_id] > 1L)
   if (!length(active)) return(0)
-  basis <- if (is.null(permutation_basis_indices)) NULL else {
-    .make_relative_ordering_index_matrix(
-      permutation_basis_indices[active, , drop = FALSE], active,
-      "permutation_basis_indices")
-  }
   adjusted_z <- .compute_ordering_adjusted_z(
-    z = z[active, , drop = FALSE], x2 = x2[active, , drop = FALSE],
-    permutation_basis_indices = basis,
-    nonpermuted_cols = nonpermuted_cols
+    z, x2, permutation_basis_indices, nonpermuted_cols, active
   )
   gap <- (x1 - .apply_full_group_average(x1, group_average))[active, , drop = FALSE]
   value <- as.numeric(crossprod(adjusted_z, gap))
@@ -123,13 +132,9 @@
   }
   active <- which(group_average$orbit_size[group_average$orbit_id] > 1L)
   if (!length(active)) return(0)
-  basis <- if (is.null(permutation_basis_indices)) NULL else {
-    .make_relative_ordering_index_matrix(
-      permutation_basis_indices[active, , drop = FALSE], active,
-      "permutation_basis_indices")
-  }
   adjusted <- .compute_ordering_adjusted_z(
-    z[active, , drop = FALSE], x2[active, , drop = FALSE], basis, nonpermuted_cols)
+    z, x2, permutation_basis_indices, nonpermuted_cols, active
+  )
   full_adjusted <- matrix(0, nrow(x1), ncol(z))
   full_adjusted[active, ] <- adjusted
   identity <- as.numeric(crossprod(adjusted, x1[active, , drop = FALSE]))

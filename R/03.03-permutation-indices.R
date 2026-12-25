@@ -91,7 +91,8 @@
 # Assemble each regressor's permuted columns and append the fixed columns.
 # The caller can use the combined design's QR for column selection or residuals.
 .assemble_permuted_columns <- function(input_matrix, permutation_indices,
-                                      nonpermuted_cols, drop_dependent = TRUE) {
+                                      nonpermuted_cols, drop_dependent = TRUE,
+                                      rows = NULL) {
   if (!is.matrix(input_matrix)) {
     .abort("`input_matrix` must be a matrix.", call. = FALSE)
   }
@@ -101,7 +102,14 @@
     .abort("`drop_dependent` must be a single TRUE/FALSE value.",
          call. = FALSE)
   }
-  if (ncol(input_matrix) == 0L) return(input_matrix)
+  # Basis indices refer to the original positions even when the score uses
+  # only moving rows. Select rows before dropping dependent design columns.
+  if (is.null(rows)) {
+    rows <- seq_len(nrow(input_matrix))
+  } else {
+    permutation_indices <- permutation_indices[rows, , drop = FALSE]
+  }
+  if (ncol(input_matrix) == 0L) return(input_matrix[rows, , drop = FALSE])
 
   permuted_cols <- setdiff(seq_len(ncol(input_matrix)), nonpermuted_cols)
 
@@ -110,7 +118,7 @@
     function(j) {
       permuted_j <- matrix(
         input_matrix[, j][permutation_indices],
-        nrow = nrow(input_matrix)
+        nrow = length(rows)
       )
 
       if (drop_dependent) {
@@ -126,7 +134,7 @@
   if (length(nonpermuted_cols) > 0L) {
     permuted_matrix <- cbind(
       permuted_matrix,
-      input_matrix[, nonpermuted_cols, drop = FALSE]
+      input_matrix[rows, nonpermuted_cols, drop = FALSE]
     )
   }
 

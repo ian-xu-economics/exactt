@@ -110,11 +110,27 @@ test_that("original-data nuisance boundary ranks use the exact cutoff", {
 test_that("certified affine scope checks preserve generic fallback", {
   expect_null(exactt:::.build_certified_affine_curve(c(.5, 1), c(0, 1), 0, "greater"))
   expect_null(exactt:::.build_certified_affine_curve(c(0, 2^49), c(0, 1), 0, "greater"))
-  expect_null(exactt:::.build_certified_affine_curve(c(0, 1), c(0, 1), 2^-201, "greater"))
+  expect_null(exactt:::.build_certified_affine_curve(c(1, 1), c(0, 1), 2^-400, "greater"))
   expect_null(exactt:::.build_certified_affine_curve(c(0, 1), 1, 0, "greater"))
   expect_null(exactt:::.build_certified_affine_curve(c(0, Inf), c(0, 1), 0, "greater"))
   constant <- exactt:::.build_certified_affine_curve(0, 0, 0, "greater")
   expect_equal(dim(constant), c(1L, 3L))
   expect_equal(nrow(attr(constant, "boundary_rank_counts")), 0L)
   expect_equal(exactt:::.evaluate_pvalue_curve(constant, c(-1, 0, 1)), rep(1, 3))
+})
+
+test_that("tiny positive cutoffs preserve their certified binary64 comparisons", {
+  for (tau in c(2^-201, 2^-300)) {
+    curve <- .build_certified_affine_curve(c(1, 1), c(0, 1), tau, "greater")
+    beta <- c(.certified_next_double(-tau, -1L), -tau, .certified_next_double(-tau, 1L))
+    expect_equal(.evaluate_pvalue_curve(curve, beta), c(.5, 1, 1), tolerance = 0)
+  }
+  tiny <- .Machine$double.xmin * .Machine$double.eps
+  curve <- .build_certified_affine_curve(c(1, 2), c(1, 3), tiny, "greater")
+  expect_equal(attr(curve, "certified_action_count"), 2)
+  beta <- c(.certified_next_double(-.5, -1L), -.5, .certified_next_double(-.5, 1L))
+  expect_equal(.evaluate_pvalue_curve(curve, beta), c(.5, 1, 1), tolerance = 0)
+  # An arbitrarily small positive cutoff can move a root away from zero:
+  # the previous sign-separation argument does not apply to this pair.
+  expect_null(.build_certified_affine_curve(c(1, 1), c(0, 1), tiny, "greater"))
 })

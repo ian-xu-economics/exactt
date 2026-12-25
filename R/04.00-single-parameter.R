@@ -81,14 +81,16 @@
   pvalue_curve <- .build_pvalue_curve(
     statistic = statistic,
     alternative = alternative,
-    prepared = adjusted_comparison
+    prepared = adjusted_comparison,
+    randomized = isTRUE(control$randomized)
   )
 
   inference <- .build_inference(
     pvalue_curve = pvalue_curve,
     estimate = inputs$estimate,
     alpha = alpha,
-    null_value = 0
+    null_value = 0,
+    randomization_draw = control[["randomization_draw"]]
   )
 
   result <- .make_single_parameter_result(
@@ -259,15 +261,14 @@
   if (optimization == "none") {
     return(inputs)
   }
-  if (control$ordering_constant_weight != 0) {
-    .abort("Full-group ordering excludes fixed observations. ",
-           "Use `ordering_constant_weight = 0` or `optimization = \"none\"`.",
-           call. = FALSE)
+  # Sampling generated actions for inference never changes the GA objective.
+  supplied <- !is.null(control$permutation_indices)
+  full_group_average <- if (!supplied) {
+    .make_full_group_average(
+      inputs$permutation_group, inputs$stratum_structures, inputs$n_obs,
+      inputs$effective_stratum_coupling
+    )
   }
-  full_group_average <- .make_full_group_average(
-    inputs$permutation_group, inputs$stratum_structures, inputs$n_obs,
-    inputs$effective_stratum_coupling
-  )
   stratified_ordering_context <- if (
     !is.null(inputs$ordering_stratum_row_indices)
   ) {
@@ -287,10 +288,7 @@
     z = inputs$z,
     nonpermuted_cols = inputs$nonpermuted_cols,
     block_index_matrix = inputs$block_index_matrix,
-    # Basis columns describe nuisance adjustment and active rows only. Scalar
-    # OLS scoring uses the full-group row-orbit average; IV uses full-group
-    # quadratic moments. Neither objective averages over these basis columns.
-    permutation_indices = inputs$basis_indices,
+    permutation_indices = if (supplied) inputs$permutation_indices else NULL,
     basis_indices = inputs$basis_indices,
     ordering_constant_weight = control$ordering_constant_weight,
     n_original = inputs$n_original,
@@ -304,7 +302,7 @@
       paste0("Optimizing ordering for `", inputs$parameter, "`.")
     )
   }
-  optimization_result <- do.call(GA::ga, optimization_params)
+  optimization_result <- .run_ordering_ga(optimization_params)
   row_order <- as.integer(optimization_result@solution[1L, ])
   if (!is.null(stratified_ordering_context)) {
     .check_stratified_ordering_candidate(
@@ -324,6 +322,23 @@
     result = optimization_result
   )
   out
+}
+
+# GA calls set.seed() when given a seed. Keep that seed local to the search
+# so the next coefficient samples from the caller's permutation stream.
+.run_ordering_ga <- function(optimization_params) {
+  if (!is.null(optimization_params$seed)) {
+    had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+    if (had_seed) old_seed <- get(".Random.seed", envir = globalenv())
+    on.exit({
+      if (had_seed) {
+        assign(".Random.seed", old_seed, envir = globalenv())
+      } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+        rm(".Random.seed", envir = globalenv())
+      }
+    }, add = TRUE)
+  }
+  do.call(GA::ga, optimization_params)
 }
 
 # Reorder row-aligned parameter inputs.
@@ -387,6 +402,13 @@
       n_original = inputs$n_original
     )
   )
+
+  if (!is.null(inference$randomization_draw)) {
+    out$randomization_draw <- inference$randomization_draw
+    out$conditional_rejection_probability <- inference$conditional_rejection_probability
+    out$conditional_rejection_probability_curve <- inference$conditional_rejection_probability_curve
+    out$reject <- inference$reject
+  }
 
   row_permuted_data <- .make_single_parameter_row_permuted_data(
     ordered_inputs = ordered_inputs,

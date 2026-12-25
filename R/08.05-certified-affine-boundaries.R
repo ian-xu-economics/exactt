@@ -142,24 +142,28 @@
        identity = .certified_affine_factor(identity), alternative = alternative)
 }
 
-.certified_affine_pair_active <- function(pair, beta) {
+.certified_affine_pair_sign <- function(pair, beta) {
   first <- .certified_affine_sign(pair$first, beta)
   if (pair$alternative == "two_sided") {
-    return(as.integer(first * .certified_affine_sign(pair$second, beta) >= 0))
+    return(as.integer(first * .certified_affine_sign(pair$second, beta)))
   }
   identity <- .certified_affine_sign(pair$identity, beta)
   if (pair$alternative == "greater") {
     selected <- if (identity >= 0) first else .certified_affine_sign(pair$second, beta)
-    return(as.integer(selected >= 0))
+    return(as.integer(selected))
   }
   selected <- if (identity <= 0) first else .certified_affine_sign(pair$second, beta)
-  as.integer(selected <= 0)
+  as.integer(-selected)
+}
+
+.certified_affine_pair_active <- function(pair, beta) {
+  as.integer(.certified_affine_pair_sign(pair, beta) >= 0L)
 }
 
 # Local candidates are at most three coordinates per pair. Adjacent coordinates
 # have no finite binary64 interior; the left point supplies a consistent empty
 # cell value, while explicit point metadata remains authoritative at both ends.
-.certified_affine_pair_events <- function(pair) {
+.certified_affine_pair_events <- function(pair, randomized = FALSE) {
   roots <- c(.certified_affine_root_floor(pair$first),
              .certified_affine_root_floor(pair$second))
   if (pair$alternative != "two_sided") {
@@ -167,10 +171,11 @@
   }
   roots <- sort(unique(roots))
   if (!length(roots)) {
-    return(list(initial = .certified_affine_pair_active(pair, 0),
+    state <- .certified_affine_pair_sign(pair, 0)
+    return(list(initial = as.integer(state >= 0L), initial_equal = as.integer(state == 0L),
                 events = .empty_direct_events()))
   }
-  points <- vapply(roots, function(beta) .certified_affine_pair_active(pair, beta), integer(1L))
+  point_sign <- vapply(roots, function(beta) .certified_affine_pair_sign(pair, beta), integer(1L))
   representatives <- c(roots[[1L]] - max(1, abs(roots[[1L]])),
                        numeric(max(0L, length(roots) - 1L)),
                        roots[[length(roots)]] + max(1, abs(roots[[length(roots)]])))
@@ -182,52 +187,132 @@
       representatives[[index + 1L]] <- midpoint
     }
   }
-  states <- vapply(representatives, function(beta) .certified_affine_pair_active(pair, beta), integer(1L))
-  events <- data.frame(root = roots, delta = diff(states), extra = points - states[-1L])
-  events <- events[events$delta != 0L | events$extra != 0L, , drop = FALSE]
-  list(initial = states[[1L]], events = events)
+  signs <- vapply(representatives, function(beta) .certified_affine_pair_sign(pair, beta), integer(1L))
+  states <- as.integer(signs >= 0L)
+  events <- data.frame(root = roots, delta = diff(states), extra = (point_sign >= 0L) - states[-1L])
+  keep <- events$delta != 0L | events$extra != 0L
+  if (randomized) {
+    equal <- as.integer(signs == 0L)
+    events$equal_delta <- diff(equal)
+    events$equal_extra <- (point_sign == 0L) - equal[-1L]
+    keep <- keep | events$equal_delta != 0L | events$equal_extra != 0L
+  }
+  list(initial = states[[1L]], initial_equal = as.integer(signs[[1L]] == 0L),
+       events = events[keep, , drop = FALSE])
+}
+
+# For 0 < tau < 2^-300, the same binary64 decisions follow at 2^-300
+# unless the cutoff can move a zero crossing away from zero or infinity.
+# Each factor is a+b*beta + tau*(c+d*beta). If a,b are nonzero integers,
+# |a+b*beta| dominates the adjustment outside [2^-51,2^51] in |beta|.
+# Inside, every beta is a multiple of 2^-103, while |c+d*beta| < 2^100.
+# Hence a nonzero ordinary factor keeps its sign and at an exact zero
+# the adjustment's sign is independent of the positive cutoff magnitude.
+.certified_affine_cutoff <- function(constant, coefficient, tolerance, alternative) {
+  minimum <- 2^-300
+  if (tolerance == 0 || tolerance >= minimum) return(tolerance)
+  unsafe <- function(a, b, c, d) {
+    any((a == 0 & b != 0 & c != 0) | (a != 0 & b == 0 & d != 0))
+  }
+  difference_b <- constant - constant[1L]
+  difference_m <- coefficient - coefficient[1L]
+  if (unsafe(difference_b, difference_m, constant[1L], coefficient[1L]))
+    return(NA_real_)
+  if (alternative == "two_sided") {
+    if (unsafe(constant + constant[1L], coefficient + coefficient[1L],
+               constant[1L], coefficient[1L])) return(NA_real_)
+  } else if (unsafe(difference_b, difference_m, constant, coefficient)) return(NA_real_)
+  minimum
 }
 
 # NULL means outside this bounded certificate, so callers retain generic paths.
 # The event sweep is O(G log G), not a scan of all actions at every breakpoint.
-.build_certified_affine_curve <- function(constant, coefficient, tolerance, alternative) {
+.build_certified_affine_curve <- function(constant, coefficient, tolerance, alternative,
+                                          randomized = FALSE) {
   if (!is.numeric(constant) || !is.numeric(coefficient) ||
       length(constant) != length(coefficient) || !length(constant) ||
       any(!is.finite(c(constant, coefficient))) ||
       any(c(constant, coefficient) != trunc(c(constant, coefficient))) ||
       any(abs(c(constant, coefficient)) > 2^48) ||
-      length(tolerance) != 1L || !is.finite(tolerance) || tolerance < 0 || tolerance >= 1 ||
-      (tolerance > 0 && tolerance < 2^-200)) return(NULL)
+      length(tolerance) != 1L || !is.finite(tolerance) || tolerance < 0 || tolerance >= 1) return(NULL)
   alternative <- match.arg(alternative, c("two_sided", "less", "greater"))
+  if (randomized && tolerance != 0) {
+    .abort("Randomized ranks require zero comparison tolerance.", call. = FALSE)
+  }
+  # The certified range allows sums and differences exceeding R's integer range.
+  constant <- as.double(constant)
+  coefficient <- as.double(coefficient)
+  tolerance <- .certified_affine_cutoff(constant, coefficient, tolerance, alternative)
+  if (is.na(tolerance)) return(NULL)
   count <- length(constant)
   identity <- c(constant[[1L]], coefficient[[1L]])
   pairs <- lapply(seq_len(count)[-1L], function(index) {
     .certified_affine_pair_events(.certified_affine_pair(
-      identity, c(constant[[index]], coefficient[[index]]), tolerance, alternative))
+      identity, c(constant[[index]], coefficient[[index]]), tolerance, alternative), randomized)
   })
   initial <- 1L + sum(vapply(pairs, function(pair) pair$initial, integer(1L)))
+  if (randomized) {
+    equal <- 1L + sum(vapply(pairs, function(pair) pair$initial_equal, integer(1L)))
+    point_equal <- integer()
+  }
   events <- do.call(rbind, lapply(pairs, function(pair) pair$events))
+  roots <- numeric()
+  counts <- initial
+  point_counts <- integer()
   if (is.null(events) || !nrow(events)) {
-    curve <- .make_pvalue_curve(numeric(0L), initial, count)
-    boundary_counts <- data.frame(beta = numeric(0L), rank = integer(0L))
+    keep <- logical()
   } else {
     roots <- sort(unique(events$root))
     groups <- match(events$root, roots)
-    changes <- rowsum(events$delta, groups, reorder = FALSE)
-    extras <- rowsum(events$extra, groups, reorder = FALSE)
-    deltas <- corrections <- numeric(length(roots))
-    deltas[as.integer(rownames(changes))] <- changes[, 1L]
-    corrections[as.integer(rownames(extras))] <- extras[, 1L]
-    counts <- cumsum(c(initial, deltas))
-    point_counts <- counts[-1L] + corrections
+    totals <- rowsum(events[, -1L, drop = FALSE], groups)
+    counts <- cumsum(c(as.double(initial), totals$delta))
+    point_counts <- counts[-1L] + totals$extra
     keep <- counts[-length(counts)] != counts[-1L] | point_counts != counts[-1L]
-    counts <- c(counts[[1L]], counts[-1L][keep])
-    curve <- .make_pvalue_curve(roots[keep], counts, count)
-    boundary_counts <- data.frame(beta = roots[keep], rank = point_counts[keep])
+    if (randomized) {
+      equal <- cumsum(c(as.double(equal), totals$equal_delta))
+      point_equal <- equal[-1L] + totals$equal_extra
+    }
   }
-  attr(curve, "boundary_rank_counts") <- boundary_counts
+  curve <- .make_pvalue_curve(roots[keep], c(initial, counts[-1L][keep]), count)
+  attr(curve, "boundary_rank_counts") <- data.frame(beta = roots[keep], rank = point_counts[keep])
   attr(curve, "certified_action_count") <- count
-  .check_pvalue_curve(curve)
+  curve <- .check_pvalue_curve(curve)
+  if (randomized) {
+    attr(curve, "randomization_action_count") <- count
+    attr(curve, "randomization_counts") <- .randomization_counts(
+      roots, counts - equal, equal, point_counts - point_equal, point_equal)
+  }
+  curve
+}
+
+# For opposite scores with one valid positive denominator, every supported
+# cutoff gives the same signed decision. The identity decreases through zero.
+.paired_ols_curve <- function(boundary, alternative, randomized = FALSE) {
+  if (alternative == "two_sided") {
+    curve <- .make_pvalue_curve(numeric(), 2L, 2L)
+    points <- data.frame(beta = numeric(), rank = integer())
+  } else {
+    left <- if (alternative == "greater") 1L else 2L
+    curve <- .make_pvalue_curve(boundary$floor, c(left, 3L - left), 2L)
+    points <- data.frame(beta = boundary$floor, rank = if (boundary$exact) 2L else left)
+  }
+  attr(curve, "boundary_rank_counts") <- points
+  attr(curve, "certified_action_count") <- 2L
+  curve <- .check_pvalue_curve(curve)
+  if (randomized) {
+    # Opposite scores always tie in magnitude; for signed tests they can
+    # tie only at an exactly representable zero of the identity line.
+    if (alternative == "two_sided") {
+      counts <- .randomization_counts(numeric(), 0L, 2L, integer(), integer())
+    } else {
+      point_equal <- if (boundary$exact) 2L else 1L
+      counts <- .randomization_counts(boundary$floor, c(left - 1L, 2L - left),
+        c(1L, 1L), points$rank - point_equal, point_equal)
+    }
+    attr(curve, "randomization_action_count") <- 2L
+    attr(curve, "randomization_counts") <- counts
+  }
+  curve
 }
 
 # Use authoritative stored integer counts, not rounded displayed p-values,

@@ -856,15 +856,7 @@ test_that("single-parameter driver can invoke ordering optimization", {
     y = c(1, 3, 2, 5),
     d = c(0, 1, 0, 1)
   )
-  control <- exactt_control(
-    n_perms = 2L,
-    optimization_params = list(
-      maxiter = 1L,
-      popSize = 4L,
-      monitor = FALSE,
-      seed = 1L
-    )
-  )
+  control <- exactt_control(n_perms = 2L)
   global <- exactt:::.global_setup(
     formula = y ~ d,
     data = data,
@@ -985,23 +977,24 @@ test_that("exactt can return row-permuted model-frame data", {
   )
 })
 
-test_that("exactt accepts control as the third positional argument", {
+test_that("exactt uses a named control when parameter is omitted", {
   data <- data.frame(
     y = c(1, 3, 2, 5),
     d = c(0, 1, 0, 1)
+  )
+  ctrl <- exactt_control(
+    n_perms = 2L,
+    return_permuted_data = TRUE,
+    return_canonical_ordering = TRUE
   )
 
   fit <- exactt(
     y ~ d,
     data = data,
-    exactt_control(
-      n_perms = 2L,
-      return_permuted_data = TRUE,
-      return_canonical_ordering = TRUE
-    ),
     n_blocks = 2L,
     studentize = FALSE,
-    optimization = "none"
+    optimization = "none",
+    control = ctrl
   )
 
   expect_s3_class(fit, "exactt")
@@ -1054,11 +1047,6 @@ test_that("optimized fit applies the GA solution to row-aligned data", {
   )
   control <- exactt_control(
     n_perms = 2L,
-    optimization_params = list(
-      popSize = 10L,
-      monitor = FALSE,
-      seed = 1L
-    ),
     return_permuted_data = TRUE,
     return_canonical_ordering = TRUE
   )
@@ -1113,11 +1101,6 @@ test_that("disabling canonical ordering leaves basic optimization enabled", {
   control <- exactt_control(
     n_perms = 2L,
     canonical_ordering = FALSE,
-    optimization_params = list(
-      popSize = 10L,
-      monitor = FALSE,
-      seed = 1L
-    ),
     return_canonical_ordering = TRUE
   )
 
@@ -1156,8 +1139,6 @@ test_that("exactt can parallelize over parameters", {
     d = c(0, 1, 0, 1),
     x = c(0, 0, 1, 1)
   )
-  control <- exactt_control(n_perms = 2L, parallel_type = "PSOCK")
-
   sequential_fit <- exactt(
     formula = y ~ d + x,
     data = data,
@@ -1166,8 +1147,7 @@ test_that("exactt can parallelize over parameters", {
     n_blocks = 2L,
     studentize = FALSE,
     optimization = "none",
-    parallel = FALSE,
-    control = control
+    control = exactt_control(n_perms = 2L, parallel = FALSE)
   )
   parallel_fit <- exactt(
     formula = y ~ d + x,
@@ -1177,8 +1157,7 @@ test_that("exactt can parallelize over parameters", {
     n_blocks = 2L,
     studentize = FALSE,
     optimization = "none",
-    parallel = 2L,
-    control = control
+    control = exactt_control(n_perms = 2L, parallel = 2L, parallel_type = "PSOCK")
   )
 
   expect_true(parallel_fit$parallel$enabled)
@@ -1220,27 +1199,29 @@ test_that("parameter parallel settings choose platform cluster types", {
 
 test_that("parameter parallel rejects nested GA parallel requests", {
   control <- exactt_control(
-    optimization_params = list(parallel = TRUE)
+    parallel = 2L, optimization_params = list(parallel = TRUE)
   )
+
+  for (mode in c("basic", "none")) {
+    expect_silent(exactt:::.check_exactt_parallel_layers(2L, mode, control))
+  }
 
   expect_error(
     exactt:::.check_exactt_parallel_layers(
-      parallel = 2L,
       n_parameters = 2L,
-      optimization = "basic",
+      optimization = "advanced",
       control = control
     ),
     "Choose one parallel layer"
   )
 
   one_worker_control <- exactt_control(
-    optimization_params = list(parallel = 1L)
+    parallel = 2L, optimization_params = list(parallel = 1L)
   )
   expect_error(
     exactt:::.check_exactt_parallel_layers(
-      parallel = 2L,
       n_parameters = 2L,
-      optimization = "basic",
+      optimization = "advanced",
       control = one_worker_control
     ),
     "Choose one parallel layer"
@@ -1248,25 +1229,23 @@ test_that("parameter parallel rejects nested GA parallel requests", {
 
   expect_silent(
     exactt:::.check_exactt_parallel_layers(
-      parallel = FALSE,
       n_parameters = 2L,
-      optimization = "basic",
-      control = control
+      optimization = "advanced",
+      control = exactt_control(optimization_params = list(parallel = TRUE))
     )
   )
 
   serial_controls <- list(
-    exactt_control(),
-    exactt_control(optimization_params = list(parallel = FALSE)),
-    exactt_control(optimization_params = list(parallel = 0L))
+    exactt_control(parallel = 2L),
+    exactt_control(parallel = 2L, optimization_params = list(parallel = FALSE)),
+    exactt_control(parallel = 2L, optimization_params = list(parallel = 0L))
   )
 
   for (serial_control in serial_controls) {
     expect_silent(
       exactt:::.check_exactt_parallel_layers(
-        parallel = 2L,
         n_parameters = 2L,
-        optimization = "basic",
+        optimization = "advanced",
         control = serial_control
       )
     )

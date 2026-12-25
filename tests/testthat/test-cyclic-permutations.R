@@ -481,6 +481,36 @@ test_that("cyclic inference uses whole-block rotations for a continuous covariat
   expect_equal(result$confidence_interval, supplied$results$x$confidence_interval)
 })
 
+test_that("cyclic ordering can cross positional strata while fitness uses their rotations", {
+  data <- data.frame(
+    x = c(2, 1, 5, 7, 3, 9, 6, 4, 8, 0),
+    y = c(1, 5, 3, 9, 4, 6, 2, 7, 0, 8)
+  )
+  config <- data.frame(n_observations = c(4L, 6L), n_blocks = c(2L, 3L))
+  # Swap observations across the boundary between positions 4 and 5.
+  candidate <- c(1:3, 5L, 4L, 6:10)
+  control <- exactt_control(n_perms = 2L, canonical_ordering = FALSE,
+    optimization_params = list(suggestions = candidate, popSize = 10L,
+      maxiter = 1L, seed = 19L, monitor = FALSE))
+  fit <- exactt(y ~ x, data, parameter = "x", block_config = config,
+    permutation_group = "cyclic", optimization = "advanced",
+    studentize = FALSE, control = control)
+  ga <- fit$results$x$diagnostics$ordering$result
+  expect_true(any(apply(ga@population, 1L, function(rows) all(rows == candidate))))
+
+  # Enumerate each pair of shifts of the two- and three-block strata.
+  first <- list(1:4, c(3:4, 1:2))
+  second <- list(5:10, c(9:10, 5:8), c(7:10, 5:6))
+  expected <- apply(ga@population, 1L, function(rows) {
+    x <- data$x[rows]
+    scores <- vapply(first, function(a) {
+      vapply(second, function(b) sum(x * (x - x[c(a, b)])), numeric(1L))
+    }, numeric(3L))
+    mean(scores)
+  })
+  expect_equal(ga@fitness, expected)
+})
+
 test_that("cyclic inference does not require both covariate values in each stratum", {
   data <- data.frame(
     y = c(1, 3, 2, 6, 4, 8, 9, 3),

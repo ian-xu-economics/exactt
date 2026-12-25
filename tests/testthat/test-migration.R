@@ -1,16 +1,33 @@
-test_that("legacy control option remains a supported alias", {
-  expect_identical(exactt_control(permutation_method = "heap")$permutation_algorithm,
-                   "heap")
-  expect_error(exactt_control(permutation_method = "heap",
-                             permutation_algorithm = "RcppAlgos"), "must agree")
+test_that("permutation_algorithm replaces permutation_method", {
+  expect_error(exactt_control(permutation_method = "heap"), "unused argument")
+  for (algorithm in c("auto", "RcppAlgos", "heap")) {
+    control <- exactt_control(permutation_algorithm = algorithm)
+    expect_identical(control$permutation_algorithm, algorithm)
+  }
 })
 
-test_that("the original exactt positional arguments are preserved", {
-  expect_identical(names(formals(exactt))[seq_len(10L)],
+test_that("exactt groups block and permutation arguments before statistic options", {
+  expect_identical(names(formals(exactt)),
                    c("formula", "data", "parameter", "alpha", "alternative",
-                     "n_blocks", "studentize", "optimization", "parallel", "control"))
+                     "n_blocks", "block_config", "permutation_group",
+                     "stratum_coupling", "studentize", "optimization", "control"))
+  config <- data.frame(supp = c("OJ", "VC"), n_blocks = 3L)
+  positional <- exactt(len ~ dose + supp, ToothGrowth, "dose", 0.05, "two_sided",
+                       NULL, config, "cyclic", "unsynchronized", FALSE, "none",
+                       exactt_control())
+  named <- exactt(len ~ dose + supp, ToothGrowth, parameter = "dose",
+                  block_config = config, permutation_group = "cyclic",
+                  stratum_coupling = "unsynchronized", studentize = FALSE,
+                  optimization = "none")
+  expect_identical(positional$results, named$results)
+})
+
+test_that("randomization options follow the existing positional controls", {
   expect_identical(names(formals(exactt_control))[11:12],
                    c("return_permuted_data", "return_canonical_ordering"))
+  expect_identical(tail(names(formals(exactt_control)), 6L),
+                   c("backend", "comparison_tolerance", "max_batch_cells", "parallel",
+                     "randomized", "randomization_seed"))
 })
 
 test_that("confint returns full confidence sets at the requested level", {

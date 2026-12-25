@@ -4,6 +4,7 @@
 #' @param estimate Point estimate for the tested parameter.
 #' @param alpha Significance level.
 #' @param null_value Null value used for the displayed p-value.
+#' @param randomization_draw Optional uniform variate shared by the full fit.
 #'
 #' @return A list with the estimate, p-value, confidence set, confidence hull,
 #'   and one-row summary.
@@ -16,7 +17,8 @@
 .build_inference <- function(pvalue_curve,
                              estimate,
                              alpha,
-                             null_value = 0) {
+                             null_value = 0,
+                             randomization_draw = NULL) {
   .check_scalar_numeric(
     estimate,
     "estimate"
@@ -34,6 +36,10 @@
     "null_value"
   )
 
+  if (!is.null(randomization_draw)) {
+    return(.build_randomized_inference(pvalue_curve, estimate, alpha, null_value,
+                                        randomization_draw))
+  }
   confidence_interval <- .extract_confidence_interval(
     pvalue_curve = pvalue_curve,
     alpha = alpha

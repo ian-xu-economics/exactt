@@ -19,15 +19,23 @@ The input object with added summary components: \code{summary}, \code{detailed},
 \code{confidence_intervals}, \code{sample_size}, and \code{randomized_sample_size}.
 Each data frame in \code{confidence_intervals} reports \code{lower_bound} and
 \code{upper_bound}, with one row per confidence-set component.
+Randomized fits also report \code{lower_closed} and \code{upper_closed} to indicate
+endpoint inclusion. Their named \code{conditional_rejection_probability_curves}
+list gives the rejection probability at the requested level on each open
+interval and at each breakpoint. The \code{detailed} list contains the
+conventional p-value curves for both test modes.
 For fits with parameter-specific permutation structures,
 \code{randomized_sample_size} is resolved from the parameter results.
 }
 \description{
-\code{summary()} builds a compact table of estimates, p-values, confidence-set
-bounds, and degrees of freedom for an \code{\link[=exactt]{exactt()}} fit.
+\code{summary()} reports estimates, confidence-set bounds, and degrees of
+freedom for an \code{\link[=exactt]{exactt()}} fit. Conservative tests report the p-value.
+Randomized tests report the conditional rejection probability and the
+decision for the zero null using the fitted uniform draw.
 }
 \details{
-If \code{alpha} is supplied, confidence sets are recomputed at that level. The
+If \code{alpha} is supplied, confidence sets and randomized decisions are
+recomputed at that level using the original draw. The
 printed lower and upper bounds are the convex hull of the confidence set.
 Full, possibly disjoint confidence sets remain in the parameter results.
 }

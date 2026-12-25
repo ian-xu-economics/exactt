@@ -3,6 +3,10 @@
 #' `plot()` draws the exact p-value curve for one or more parameters in an
 #' [exactt()] fit. Shaded regions mark the confidence set for the chosen
 #' `alpha`.
+#' Randomized fits show the conventional p-value curve and shade the
+#' confidence set obtained with the fitted uniform draw. Filled and open
+#' circles on the significance-level line show included and excluded finite
+#' endpoints when `ci_bounds = TRUE`.
 #'
 #' @param x An object returned by [exactt()].
 #' @param alpha Optional significance level for the plot. If `NULL`, the fit's
@@ -209,6 +213,7 @@ plot.exactt <- function(x,
     plot_args = plot_args
   )
   y_limits <- .resolve_plot_y_limits(plot_args)
+  randomized <- !is.null(result$randomization_draw)
   plot_data <- .clip_pvalue_curve(
     curve = curve,
     x_limits = x_limits
@@ -222,7 +227,7 @@ plot.exactt <- function(x,
     xlim = x_limits,
     ylim = y_limits,
     xlab = as.expression(bquote(beta[.(result$parameter)]^0)),
-    ylab = "P-value",
+    ylab = if (randomized) "Conservative p-value" else "P-value",
     xaxt = "n",
     yaxt = "n",
     cex.axis = 1,
@@ -235,11 +240,13 @@ plot.exactt <- function(x,
   )
 
   .draw_pvalue_grid(x_limits, y_limits)
-  .shade_confidence_regions(
-    plot_data = plot_data,
-    alpha = alpha,
-    y_limits = y_limits
-  )
+  if (randomized) {
+    .shade_randomized_confidence_regions(
+      result$confidence_interval, x_limits, y_limits
+    )
+  } else {
+    .shade_confidence_regions(plot_data, alpha, y_limits)
+  }
   .draw_pvalue_segments(plot_data)
   .draw_unbounded_curve_arrows(
     curve = curve,
@@ -357,6 +364,20 @@ plot.exactt <- function(x,
   invisible(TRUE)
 }
 
+# Shade the realized confidence-set components across the plotting height.
+.shade_randomized_confidence_regions <- function(confidence_interval, x_limits, y_limits) {
+  left <- pmax(confidence_interval$lower_bound, x_limits[[1L]])
+  right <- pmin(confidence_interval$upper_bound, x_limits[[2L]])
+  visible <- left < right
+  if (any(visible)) {
+    graphics::rect(
+      xleft = left[visible], xright = right[visible],
+      ybottom = y_limits[[1L]], ytop = y_limits[[2L]],
+      col = grDevices::rgb(0, 0.65, 0, alpha = 0.15), border = NA
+    )
+  }
+}
+
 # Draw horizontal p-value segments.
 .draw_pvalue_segments <- function(plot_data) {
   for (i in seq_len(nrow(plot_data))) {
@@ -453,16 +474,40 @@ plot.exactt <- function(x,
       lty = "dashed",
       lwd = 0.75
     )
-    legend_text <- c(legend_text, "CI bounds")
-    legend_col <- c(legend_col, "cornflowerblue")
-    legend_lty <- c(legend_lty, "dashed")
+    if (is.null(result$randomization_draw)) {
+      legend_text <- c(legend_text, "CI bounds")
+      legend_col <- c(legend_col, "cornflowerblue")
+      legend_lty <- c(legend_lty, "dashed")
+    }
   }
 
-  list(
+  parts <- list(
     text = legend_text,
     col = legend_col,
     lty = legend_lty
   )
+  if (!is.null(result$randomization_draw)) {
+    parts$pch <- c(rep(NA_integer_, length(parts$text)), 15L)
+    parts$text <- c(parts$text, "Randomized confidence set")
+    parts$col <- c(parts$col, grDevices::rgb(0, 0.65, 0, alpha = 0.15))
+    parts$lty <- c(parts$lty, "blank")
+    if (ci_bounds && length(finite_ci_bounds)) {
+      interval <- result$confidence_interval
+      closed <- finite_ci_bounds %in% c(interval$lower_bound[interval$lower_closed],
+                                        interval$upper_bound[interval$upper_closed])
+      graphics::points(
+        finite_ci_bounds, rep(alpha, length(closed)), pch = 21,
+        col = "cornflowerblue", bg = ifelse(closed, "cornflowerblue", "white")
+      )
+      endpoint_types <- unique(closed)
+      parts$text <- c(parts$text, ifelse(endpoint_types, "Included endpoint",
+                                         "Excluded endpoint"))
+      parts$col <- c(parts$col, rep("cornflowerblue", length(endpoint_types)))
+      parts$lty <- c(parts$lty, rep("dashed", length(endpoint_types)))
+      parts$pch <- c(parts$pch, ifelse(endpoint_types, 16L, 1L))
+    }
+  }
+  parts
 }
 
 # Check whether a finite scalar lies in a range.
@@ -535,6 +580,7 @@ plot.exactt <- function(x,
     cex = 0.9,
     bty = "o"
   )
+  if (!is.null(legend_parts$pch)) legend_defaults$pch <- legend_parts$pch
 
   do.call(
     graphics::legend,

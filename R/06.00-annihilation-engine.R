@@ -22,6 +22,7 @@
         !isTRUE(annihilation$comparison_context$x1_in_nuisance_span)) {
       annihilation <- .resolve_row_class_annihilation(annihilation, inputs, control)
     }
+    annihilation$comparison_context$generated_group <- inputs$permutation_group %in% c("non_overlapping", "cyclic")
     annihilation$comparison_context$automatic_nuisance_projection <-
       is.null(control$x1_annihilated)
     annihilation$comparison_context$numerical_nuisance_rank <-

@@ -12,7 +12,8 @@
 #' @param optimization Ordering mode requested by `exactt()`.
 #'
 #' @return A list containing model matrices, block structure, permutation
-#'   indices, basis indices, resolved parameters, and a compact summary.
+#'   indices, basis indices, resolved parameters, seed ranks, and a compact
+#'   summary.
 #'
 #' @details
 #' This function performs all work that is common across parameters. Later
@@ -47,12 +48,12 @@
     block_config = block_config,
     model_frame_names = names(model_components$model_frame)
   )
-  canonical_ordering <- .make_global_canonical_ordering(
+  ordering <- .make_global_ordering(
     model_components = model_components,
-    optimization = optimization,
     block_config = block_config,
-    enabled = control$canonical_ordering
+    enabled = isTRUE(control$canonical_ordering)
   )
+  canonical_ordering <- ordering$canonical_ordering
   model_components <- .apply_global_canonical_ordering(
     model_components = model_components,
     canonical_ordering = canonical_ordering
@@ -135,6 +136,7 @@
   .make_global_setup_object(
     model_components = model_components,
     parameter = parameter,
+    parameter_seed_ranks = ordering$parameter_seed_ranks,
     design_summary = design_summary,
     permutation_summary = permutation_summary,
     canonical_ordering = canonical_ordering,
@@ -314,11 +316,16 @@
   # Explicit local configurations completely determine parameter-level blocks.
   # Do not resolve, enumerate, or even factorial-check an unused pooled group.
   has_local_config <- !is.null(block_config) && is.null(permutation_indices)
+  default_blocks <- is.null(n_blocks)
   n_blocks <- if (has_local_config) NULL else .resolve_global_n_blocks(
     n_blocks = n_blocks,
     n_original = n_original,
     p2 = p2
   )
+  # A supplied action matrix can describe a sample smaller than the default K.
+  if (!is.null(permutation_indices) && default_blocks) {
+    n_blocks <- min(n_blocks, n_original)
+  }
   n_perms <- if (!has_local_config &&
                  (permutation_group == "non_overlapping" ||
                   !is.null(permutation_indices))) {
@@ -603,6 +610,7 @@
 # Assemble the global setup object consumed by parameter-level code.
 .make_global_setup_object <- function(model_components,
                                       parameter,
+                                      parameter_seed_ranks,
                                       design_summary,
                                       permutation_summary,
                                       canonical_ordering,
@@ -624,6 +632,7 @@
     endogenous = model_components$endogenous,
     exogenous = model_components$exogenous,
     parameter = parameter,
+    parameter_seed_ranks = parameter_seed_ranks,
     n_original = design_summary$n_original,
     p2 = design_summary$p2,
     p2i = design_summary$p2i,
@@ -644,51 +653,49 @@
   )
 }
 
-# Use row-aligned model quantities to define the deterministic starting row
-# order used for every fit. Substantive strata lead the sort; abstract strata
-# are positional and therefore do not condition the canonical ordering.
-.make_global_canonical_ordering <- function(model_components,
-                                            optimization,
-                                            block_config = NULL,
-                                            enabled = TRUE) {
-  optimization <- match.arg(optimization, c("basic", "none", "advanced"))
-  if (!isTRUE(enabled)) {
-    return(list(
-      applied = FALSE,
-      method = "none",
-      row_order = seq_len(nrow(model_components$X)),
-      stratum_columns = character(0L)
-    ))
+# Row permutations preserve column marginals, so seed ranks can be computed
+# before reordering the observations. Stratified IV fits use Z in the
+# stratum-led row sort below, so their marginal sort needs only X.
+.make_global_ordering <- function(model_components, block_config, enabled) {
+  stratum_columns <- if (enabled) {
+    .extract_block_config_stratum_columns(block_config)
+  } else {
+    character(0L)
   }
+  design <- model_components$X
+  if (enabled && length(stratum_columns) == 0L && model_components$is_iv) {
+    design <- .iv_sort_design(design, model_components$Z)
+  }
+  columns <- .canonical_column_order_by_marginals(design, ncol(model_components$X))
 
-  stratum_columns <- .extract_block_config_stratum_columns(block_config)
-  if (length(stratum_columns) > 0L) {
+  if (!enabled) {
+    method <- "none"
+    row_order <- seq_len(nrow(design))
+  } else if (length(stratum_columns) > 0L) {
+    # Substantive strata lead this sort. Abstract strata are positional.
+    method <- "block-config stratified lexicographic"
     .check_global_canonical_stratum_columns(
       stratum_columns = stratum_columns,
       model_frame = model_components$model_frame
     )
-    return(list(
-      applied = TRUE,
-      method = "block-config stratified lexicographic",
-      row_order = .canonical_row_order_by_sort_frame(
-        .make_global_stratified_canonical_sort_frame(
-          model_components = model_components,
-          stratum_columns = stratum_columns
-        )
-      ),
-      stratum_columns = stratum_columns
-    ))
+    row_order <- .canonical_row_order_by_sort_frame(
+      .make_global_stratified_canonical_sort_frame(model_components, stratum_columns)
+    )
+  } else {
+    method <- "column-marginal lexicographic"
+    row_order <- .canonical_row_order_by_sort_frame(
+      as.data.frame(design[, columns$order, drop = FALSE])
+    )
   }
 
-  row_order <- .canonical_row_order_by_col_marginals(
-    .make_global_canonical_sort_matrix(model_components)
-  )
-
   list(
-    applied = TRUE,
-    method = "column-marginal lexicographic",
-    row_order = as.integer(row_order),
-    stratum_columns = character(0L)
+    parameter_seed_ranks = columns$parameter_seed_ranks,
+    canonical_ordering = list(
+      applied = enabled,
+      method = method,
+      row_order = row_order,
+      stratum_columns = stratum_columns
+    )
   )
 }
 
@@ -821,22 +828,22 @@
 .make_global_design_sort_frame <- function(X,
                                            Z = NULL,
                                            stratum_columns = character(0L)) {
-  design <- if (is.null(Z)) {
-    X
-  } else {
-    cbind(X, Z)
+  # The model-frame strata already lead the sort. Compare instruments only
+  # with regressors that remain in the design after removing these keys.
+  without_strata <- function(x) {
+    remove <- colnames(x) %in% stratum_columns
+    if (!any(remove)) return(x)
+    x[, !remove, drop = FALSE]
   }
-
-  if (length(stratum_columns) > 0L && !is.null(colnames(design))) {
-    design <- design[
-      ,
-      !(colnames(design) %in% stratum_columns),
-      drop = FALSE
-    ]
+  design <- without_strata(X)
+  if (!is.null(Z)) {
+    design <- .iv_sort_design(design, without_strata(Z))
   }
 
   design_frame <- as.data.frame(design)
-  names(design_frame) <- paste0(".exactt_design_", seq_along(design_frame))
+  names(design_frame) <- paste0(
+    ".exactt_design_", seq_along(design_frame), recycle0 = TRUE
+  )
   design_frame
 }
 
@@ -848,30 +855,66 @@
   as.integer(do.call(order, sort_frame))
 }
 
-.make_global_canonical_sort_matrix <- function(model_components) {
-  cbind(
-    model_components$X,
-    model_components$Z
-  )
+# Bind only instruments that add a row sort key. A transformed regressor can
+# break row ties even when ivreg omits it from Z_excluded.
+.iv_sort_design <- function(X, Z) {
+  if (ncol(Z) == 0L) return(X)
+  if (ncol(X) == 0L) return(Z)
+
+  shared <- .iv_shared_columns(X, Z)
+  if (all(shared)) return(X)
+  if (any(shared)) Z <- Z[, !shared, drop = FALSE]
+  cbind(X, Z)
 }
 
-.canonical_row_order_by_col_marginals <- function(X) {
-  X <- as.matrix(X)
-  column_order <- .canonical_column_order_by_marginals(X)
-  sorting_matrix <- X[, column_order, drop = FALSE]
+# Sums and evenly spaced observations only rule out candidates. A match
+# requires exact equality in observation order, including unprobed rows.
+.iv_shared_columns <- function(X, Z) {
+  x_sums <- colSums(X)
+  z_sums <- colSums(Z)
+  probe <- round(seq.int(1L, nrow(X), length.out = min(16L, nrow(X))))
 
-  as.integer(do.call(order, as.data.frame(sorting_matrix)))
+  vapply(seq_len(ncol(Z)), function(j) {
+    candidates <- which(x_sums == z_sums[j])
+    if (length(candidates) > 1L) {
+      # Balanced indicators often have the same sum.
+      for (row in probe) {
+        candidates <- candidates[X[row, candidates] == Z[row, j]]
+        if (length(candidates) <= 1L) break
+      }
+    }
+    if (length(candidates) == 0L) return(FALSE)
+
+    z <- Z[, j]
+    for (i in candidates) {
+      if (all(X[, i] == z)) return(TRUE)
+    }
+    FALSE
+  }, logical(1L))
 }
 
-.canonical_column_order_by_marginals <- function(X) {
+.canonical_column_order_by_marginals <- function(X, n_regressors = ncol(X)) {
   sorted_columns <- vapply(
     seq_len(ncol(X)),
     function(j) sort(X[, j]),
     numeric(nrow(X))
   )
+  # Drop observation names and keep a matrix even for one observation.
+  dim(sorted_columns) <- dim(X)
   signatures <- as.data.frame(t(sorted_columns))
+  column_order <- as.integer(do.call(order, signatures))
 
-  as.integer(do.call(order, signatures))
+  # Keep the full stable order for the row sort. Filter out appended IV
+  # columns before counting distinct signatures so they never consume seeds.
+  regressor_order <- column_order[column_order <= n_regressors]
+  changed <- vapply(seq_len(n_regressors - 1L), function(i) {
+    left <- regressor_order[i]
+    right <- regressor_order[i + 1L]
+    any(sorted_columns[, left] != sorted_columns[, right])
+  }, logical(1L))
+  ranks <- integer(n_regressors)
+  ranks[regressor_order] <- cumsum(c(TRUE, changed))
+  list(order = column_order, parameter_seed_ranks = ranks)
 }
 
 .apply_global_canonical_ordering <- function(model_components,
@@ -1149,7 +1192,7 @@
 .resolve_global_n_perms <- function(n_perms,
                                     n_blocks,
                                     permutation_indices = NULL) {
-  if (is.null(n_perms) && !is.null(permutation_indices)) {
+  if (!is.null(permutation_indices)) {
     return(as.integer(ncol(permutation_indices)))
   }
 

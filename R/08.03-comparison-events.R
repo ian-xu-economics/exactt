@@ -79,10 +79,18 @@
   middle
 }
 
-.tolerance_pair_events <- function(pair, alternative, midpoint_first = FALSE) {
+.tolerance_pair_events <- function(pair, alternative, midpoint_first = FALSE,
+                                   randomized = FALSE) {
+  # Equal squared scores throughout the domain imply either equal scores
+  # or opposite scores. In a signed tail only the former are permanent ties.
+  if (randomized && !pair$line &&
+      any(vapply(pair$strict_factors, function(x) all(x == 0), logical(1L)))) {
+    leading <- function(x) sign(utils::tail(.direct_polynomial_trim(x), 1L))
+    pair$score_relation <- if (leading(pair$current) == leading(pair$identity)) "same" else "opposite"
+  }
   if (identical(pair$score_relation, "same") ||
       (alternative == "two_sided" && identical(pair$score_relation, "opposite"))) {
-    return(list(initial = 1L, events = .empty_direct_events()))
+    return(list(initial = 1L, events = .empty_direct_events(), tied = 1L))
   }
   if (identical(pair$score_relation, "opposite")) {
     # A positive common denominator leaves the sign rule dependent only on
@@ -137,21 +145,49 @@
   } else {
     states <- vapply(c(roots, Inf), active, integer(1L))
   }
-  if (!length(roots)) return(list(initial = states[1L], events = .empty_direct_events()))
+  if (!length(roots)) return(list(initial = states[1L], events = .empty_direct_events(), tied = 0L))
   points <- vapply(roots, active, integer(1L), point = TRUE)
-  points <- pmax(points, states[-length(states)], states[-1L])
+  adjacent <- pmax(states[-length(states)], states[-1L])
+  if (midpoint_first && !pair$line && pair$tolerance > 0 && alternative != "two_sided") {
+    # A simple signed crossing cannot admit only its root. Check the
+    # original inequality there, preserving repeated roots and numerator zeros.
+    for (i in which(points > adjacent)) {
+      root <- roots[i]
+      identity_sign <- .tolerance_partition_sign(identity, root, point = TRUE)
+      if (identity_sign == 0 || .tolerance_partition_sign(current, root, point = TRUE) == 0) next
+      parts <- if ((alternative == "greater") == (identity_sign > 0)) a else b
+      multiplicity <- sum(vapply(parts, function(part) {
+        sum(part$multiplicities[part$roots == root])
+      }, numeric(1L)))
+      if (multiplicity == 1L) points[i] <- .tolerance_pair_active(pair, root, alternative)
+    }
+  }
+  points <- pmax(points, adjacent)
   events <- data.frame(root = roots, delta = diff(states), extra = points - states[-1L])
-  list(initial = states[1L], events = events[events$delta != 0 | events$extra != 0, , drop = FALSE])
+  keep <- events$delta != 0 | events$extra != 0
+  if (randomized) {
+    # Preserve tangencies from above. Squared comparisons can also vanish
+    # at opposite signs, which are irrelevant for a one-sided test.
+    ties <- vapply(roots, function(root) {
+      if (sign_of(a, root, TRUE) != 0) return(FALSE)
+      pair$line || alternative == "two_sided" ||
+        .tolerance_partition_sign(identity, root, TRUE) ==
+        .tolerance_partition_sign(current, root, TRUE)
+    }, logical(1L))
+    keep <- keep | ties
+  }
+  list(initial = states[1L], events = events[keep, , drop = FALSE], tied = 0L)
 }
 
-.build_tolerance_pvalue_curve <- function(statistic, alternative, use_fast = TRUE, prepared = NULL) {
+.build_tolerance_pvalue_curve <- function(statistic, alternative, use_fast = TRUE,
+                                          prepared = NULL, randomized = FALSE) {
   if (!is.null(statistic[["integer_numerator"]])) {
     certificate <- if (is.null(prepared)) statistic$integer_numerator else
       prepared$coefficients
     tolerance <- if (is.null(prepared)) statistic$comparison_tolerance else
       prepared$tolerance
     curve <- .build_certified_affine_curve(certificate$b, certificate$m,
-      tolerance, alternative)
+      tolerance, alternative, randomized)
     if (!is.null(curve)) return(curve)
   }
   statistic <- .integer_numerator_statistic(statistic)
@@ -175,6 +211,10 @@
                             batch$plus[, -1L, drop = FALSE], alternative)
       }
       if (!is.null(events)) {
+        if (randomized) {
+          return(.tolerance_events_curve(1L + events$initial, events$events,
+                                         count, 1L + events$tied))
+        }
         events$events <- events$events[events$events$delta != 0 | events$events$extra != 0, , drop = FALSE]
         return(.tolerance_events_curve(1L + events$initial, events$events, count))
       }
@@ -185,11 +225,15 @@
     pair <- if (!is.null(prepared) && identical(prepared$representation, "quadratic") &&
                 !is.null(prepared$current)) .adjusted_quadratic_pair(prepared, g) else
       .tolerance_pair(statistic, g)
-    .tolerance_pair_events(pair, alternative, midpoint_first)
+    if (randomized && !pair$line && is.null(pair$strict_factors)) {
+      pair$strict_factors <- .direct_rational_comparison_factors(comparison, g)
+    }
+    .tolerance_pair_events(pair, alternative, midpoint_first, randomized)
   })
   initial <- 1L + sum(vapply(pairs, function(x) x$initial, integer(1L)))
   events <- do.call(rbind, lapply(pairs, function(x) x$events))
-  .tolerance_events_curve(initial, events, count)
+  permanent_ties <- if (randomized) 1L + sum(vapply(pairs, `[[`, integer(1L), "tied"))
+  .tolerance_events_curve(initial, events, count, permanent_ties)
 }
 
 # For greater, use A = current - (1-tau)*reference where the identity is

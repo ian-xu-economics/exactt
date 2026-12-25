@@ -518,8 +518,8 @@ test_that("PSOCK workers initialize the pivotal batch symbol and respect forced 
   on.exit(parallel::stopCluster(cluster), add = TRUE)
   fit <- function(backend) exactt(y ~ x + z, direct_comparison_data(),
     parameter = c("x", "z"), n_blocks = 3L, studentize = TRUE,
-    optimization = "none", parallel = cluster, control = exactt_control(
-      backend = backend, denominator = "pivotal",
+    optimization = "none", control = exactt_control(
+      backend = backend, parallel = cluster, denominator = "pivotal",
       canonical_ordering = FALSE))
   reference <- fit("R")
   native_test_recursive_identical(native_test_outcomes(fit("Rcpp")),
@@ -655,8 +655,8 @@ test_that("PSOCK workers propagate forced backends and preserve caller state", {
   fits <- lapply(c("R", "Rcpp"), function(backend) {
     set.seed(882)
     exactt(y ~ x + z, direct_comparison_data(), parameter = c("x", "z"),
-      n_blocks = 3L, studentize = FALSE, optimization = "none", parallel = cluster,
-      control = exactt_control(backend = backend,
+      n_blocks = 3L, studentize = FALSE, optimization = "none",
+      control = exactt_control(backend = backend, parallel = cluster,
         canonical_ordering = FALSE, return_permutation_matrices = TRUE))
   })
   expect_identical(native_test_outcomes(fits[[1L]]), native_test_outcomes(fits[[2L]]))
@@ -668,8 +668,8 @@ test_that("PSOCK workers propagate forced backends and preserve caller state", {
                        .package = "exactt")
   fit <- function(backend) exactt(
     y ~ x + z, direct_comparison_data(), parameter = c("x", "z"), n_blocks = 3L,
-    studentize = TRUE, optimization = "none", parallel = cluster,
-    control = exactt_control(backend = backend,
+    studentize = TRUE, optimization = "none",
+    control = exactt_control(backend = backend, parallel = cluster,
                             canonical_ordering = FALSE)
   )
   expect_no_error(fit("R"))

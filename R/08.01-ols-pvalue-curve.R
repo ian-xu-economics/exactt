@@ -1,27 +1,30 @@
 # Route OLS comparisons, regardless of the chosen studentizer.
-.build_ols_pvalue_curve <- function(statistic, alternative, prepared = NULL) {
+.build_ols_pvalue_curve <- function(statistic, alternative, prepared = NULL, randomized = FALSE) {
   comparison <- statistic[["comparison"]]
+  if (!is.null(comparison$paired_boundary)) {
+    return(.paired_ols_curve(comparison$paired_boundary, alternative, randomized))
+  }
   if (identical(comparison$version, 2L)) {
-    return(.build_pivotal_pvalue_curve(comparison, alternative, prepared))
+    return(.build_pivotal_pvalue_curve(comparison, alternative, prepared, randomized))
   }
   if (!is.null(comparison)) {
     if (!is.null(statistic$comparison_tolerance) && statistic$comparison_tolerance > 0) {
       return(.build_tolerance_pvalue_curve(statistic, alternative, prepared = prepared))
     }
-    return(.build_direct_pvalue_curve(comparison, alternative, prepared))
+    return(.build_direct_pvalue_curve(comparison, alternative, prepared, randomized))
   }
   # Bounded integer projections (and saved line objects) can be affine.
   .check_line_statistic(statistic)
   if (is.null(statistic$comparison_tolerance)) statistic$comparison_tolerance <- 0
-  .build_tolerance_pvalue_curve(statistic, alternative, prepared = prepared)
+  .build_tolerance_pvalue_curve(statistic, alternative, prepared = prepared, randomized = randomized)
 }
 
 # P-value curves for the direct engine, with affine events shared by the
 # cutoff engine. Each permutation contributes events and inclusive tie counts.
 
-.build_direct_pvalue_curve <- function(comparison, alternative, prepared = NULL) {
+.build_direct_pvalue_curve <- function(comparison, alternative, prepared = NULL, randomized = FALSE) {
   if (identical(comparison$version, 2L)) {
-    return(.build_pivotal_pvalue_curve(comparison, alternative, prepared))
+    return(.build_pivotal_pvalue_curve(comparison, alternative, prepared, randomized))
   }
   if (!is.null(comparison[["integer_numerator"]])) {
     certificate <- if (is.null(prepared)) comparison$integer_numerator else
@@ -29,18 +32,20 @@
     tolerance <- if (is.null(prepared)) comparison$comparison_tolerance else
       prepared$tolerance
     curve <- .build_certified_affine_curve(certificate$b, certificate$m,
-      tolerance, alternative)
+      tolerance, alternative, randomized)
     if (!is.null(curve)) return(curve)
     return(.build_tolerance_pvalue_curve(list(type = "line", b = certificate$b,
       m = certificate$m, comparison_tolerance = comparison$comparison_tolerance),
-      alternative))
+      alternative, randomized = randomized))
   }
   if (!identical(comparison$version, 1L)) {
     .abort("Unsupported direct-comparison object version.", call. = FALSE)
   }
-  if (identical(comparison$denominator_rule, "annihilate_x1")) {
+  if (identical(comparison$denominator_rule, "annihilate_x1") ||
+      (randomized && comparison$denominator_type == "polynomial")) {
     return(.build_tolerance_pvalue_curve(list(type = "rational", comparison = comparison,
-      comparison_tolerance = comparison$comparison_tolerance), alternative, prepared = prepared))
+      comparison_tolerance = comparison$comparison_tolerance), alternative,
+      prepared = prepared, randomized = randomized))
   }
   n_perms <- ncol(comparison$numerator)
   .check_direct_denominator_domain(comparison)
@@ -51,14 +56,13 @@
     })
     initial <- 1L + sum(vapply(pairs, function(pair) pair$initial, integer(1L)))
     events <- do.call(rbind, lapply(pairs, function(pair) pair$events))
-  } else {
-    coefficients <- if (is.null(prepared)) comparison else prepared$coefficients
-    batch <- .direct_line_events(coefficients$minus[, -1L, drop = FALSE],
-                                 coefficients$plus[, -1L, drop = FALSE], alternative)
-    initial <- 1L + batch$initial
-    events <- batch$events
+    return(.tolerance_events_curve(initial, events, n_perms))
   }
-  .tolerance_events_curve(initial, events, n_perms)
+  coefficients <- if (is.null(prepared)) comparison else prepared$coefficients
+  batch <- .direct_line_events(coefficients$minus[, -1L, drop = FALSE],
+                               coefficients$plus[, -1L, drop = FALSE], alternative)
+  .tolerance_events_curve(1L + batch$initial, batch$events, n_perms,
+                          if (randomized) 1L + batch$tied)
 }
 
 .empty_direct_events <- function() {
@@ -92,7 +96,7 @@
     delta = c(delta_first[emit_first], delta_second[emit_second]),
     extra = c(1L - after_first[emit_first], 1L - after_second[emit_second])
   )
-  list(initial = sum(state), events = events)
+  list(initial = sum(state), events = events, tied = sum(tied))
 }
 
 # Inf denotes a constant factor with no crossing, never a finite root rounded
@@ -175,9 +179,10 @@
   if (!is.null(comparison[["integer_numerator"]])) {
     certificate <- comparison$integer_numerator
     tolerance <- comparison$comparison_tolerance
-    if (tolerance == 0 || tolerance >= 2^-200) {
+    cutoff <- .certified_affine_cutoff(certificate$b, certificate$m, tolerance, alternative)
+    if (!is.na(cutoff)) {
       pair <- .certified_affine_pair(c(certificate$b[[1L]], certificate$m[[1L]]),
-        c(certificate$b[[g]], certificate$m[[g]]), tolerance, alternative)
+        c(certificate$b[[g]], certificate$m[[g]]), cutoff, alternative)
       return(as.logical(.certified_affine_pair_active(pair, beta)))
     }
     statistic <- list(type = "line", b = certificate$b, m = certificate$m,
@@ -233,6 +238,12 @@
 
 # Pointwise evaluator used to audit the curve against its authoritative gaps.
 .evaluate_direct_pvalue <- function(comparison, beta0, alternative) {
+  if (!is.null(comparison$paired_boundary)) {
+    return(.evaluate_pvalue_curve(.paired_ols_curve(comparison$paired_boundary, alternative), beta0))
+  }
+  if (identical(comparison$version, 2L) && !is.null(comparison[["integer_numerator"]])) {
+    return(.evaluate_pvalue_curve(.build_pivotal_pvalue_curve(comparison, alternative), beta0))
+  }
   if (identical(comparison$version, 2L)) {
     if (isTRUE(comparison$diagnostics$block_certificate)) return(rep(1, length(beta0)))
     lines <- .pivotal_comparison_lines(comparison, alternative)
@@ -275,13 +286,26 @@
 
 # Count each permutation to the left, between, and to the right of its two
 # crossings. At a crossing either tail rule includes the permutation itself.
-.build_pivotal_pvalue_curve <- function(comparison, alternative, prepared = NULL) {
+.build_pivotal_pvalue_curve <- function(comparison, alternative, prepared = NULL, randomized = FALSE) {
+  certificate <- comparison[["integer_numerator"]]
+  if (!is.null(certificate) && isTRUE(comparison$diagnostics$paired_common_scale)) {
+    return(.build_certified_affine_curve(certificate$b, certificate$m,
+      comparison$comparison_tolerance, alternative, randomized))
+  }
   if (isTRUE(comparison$diagnostics$block_certificate)) {
     count <- ncol(comparison$minus)
-    return(.make_pvalue_curve(numeric(0L), count, count))
+    return(.tolerance_events_curve(count, NULL, count, if (randomized) count))
   }
   lines <- if (is.null(prepared)) .pivotal_comparison_lines(comparison, alternative) else
     prepared$coefficients
+  if (randomized) {
+    # The prepared bank excludes the identity and any certified score ties.
+    count <- ncol(comparison$minus)
+    known <- count - ncol(lines$first)
+    batch <- .direct_line_events(lines$first, lines$second, alternative)
+    return(.tolerance_events_curve(known + batch$initial, batch$events,
+                                   count, known + batch$tied))
+  }
   first <- .pivotal_line_crossings(lines$first)
   second <- .pivotal_line_crossings(lines$second)
   lower <- pmin(first$root, second$root)

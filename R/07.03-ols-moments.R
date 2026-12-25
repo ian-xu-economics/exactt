@@ -14,7 +14,7 @@
   tied <- tied[tied != 1L]
   active <- if (length(tied)) actions[-tied] else actions
   opposite <- integer()
-  if (two_sided && length(active) > 1L && !is.null(context$fixed_x1_actions)) {
+  if (length(active) > 1L && !is.null(context$fixed_x1_actions)) {
     opposite <- .pivotal_opposite_columns(x, nuisance, permutation_indices, active[-1L])
     if (length(opposite)) active <- active[!active %in% opposite]
   }
@@ -32,7 +32,7 @@
     gaps <- gaps[, positions, drop = FALSE]
     if (length(opposite)) {
       gaps[1:2, opposite] <- -2 * identity
-      gaps[3:4, opposite] <- 0
+      if (two_sided) gaps[3:4, opposite] <- 0
     }
   } else {
     positions <- NULL

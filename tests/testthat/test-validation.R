@@ -69,7 +69,7 @@ test_that("exactt input validation returns normalized inputs", {
     d = c(0, 1, 0, 1),
     school = c("a", "a", "b", "b")
   )
-  control <- exactt_control(n_perms = 7L)
+  control <- exactt_control(n_perms = 7L, parallel = 2)
 
   inputs <- exactt:::.validate_exactt_inputs(
     formula = y ~ d,
@@ -91,7 +91,7 @@ test_that("exactt input validation returns normalized inputs", {
   expect_identical(inputs$n_perms, 7L)
   expect_identical(inputs$alternative, "less")
   expect_identical(inputs$optimization, "none")
-  expect_identical(inputs$parallel, FALSE)
+  expect_identical(inputs$control$parallel, 2L)
 })
 
 test_that("exactt input validation handles synchronized and precomputed requests", {
@@ -191,6 +191,28 @@ test_that("retired permutation groups are rejected", {
   }
 })
 
+test_that("conflicting n_blocks warns once and block_config determines the fit", {
+  fit <- function(n_blocks, config, parameter = c("wt", "hp")) {
+    exactt(mpg ~ wt + hp, mtcars, parameter = parameter, n_blocks = n_blocks,
+      block_config = config, optimization = "none", studentize = FALSE)
+  }
+  config <- data.frame(n_blocks = 4)
+  expect_warning(result <- fit(3, config), "n_blocks.*3.*ignored.*block_config.*4")
+  for (coefficient in result$results) {
+    structure <- coefficient$diagnostics$permutation_structure
+    expect_identical(structure$n_blocks, 4L)
+    expect_identical(structure$n_perms, 24L)
+  }
+  expect_no_warning(fit(4, config))
+  expect_no_warning(fit(NULL, config))
+  expect_no_warning(fit(3, NULL))
+
+  by_parameter <- list(wt = data.frame(n_blocks = 3),
+    hp = data.frame(n_observations = c(16, 16), n_blocks = c(3, 4)))
+  expect_no_warning(fit(3, by_parameter, "wt"))
+  expect_warning(fit(3, by_parameter), "n_blocks.*ignored.*block_config")
+})
+
 test_that("exactt input validation accepts block_config shapes", {
   data <- data.frame(y = 1:4, d = c(0, 1, 0, 1))
   control <- exactt_control()
@@ -235,6 +257,7 @@ test_that("exactt input validation accepts block_config shapes", {
     alternative = "two_sided",
     n_blocks = 2L,
     block_config = abstract_block_config,
+    permutation_group = "cyclic",
     studentize = TRUE,
     optimization = "none",
     control = control
@@ -243,6 +266,7 @@ test_that("exactt input validation accepts block_config shapes", {
   expect_identical(data_frame_inputs$block_config, block_config)
   expect_identical(list_inputs$block_config, list_block_config)
   expect_identical(abstract_inputs$block_config, abstract_block_config)
+  expect_identical(abstract_inputs$permutation_group, "cyclic")
 })
 
 test_that("exactt input validation rejects invalid block_config shapes", {
@@ -317,31 +341,6 @@ test_that("exactt input validation rejects invalid block_config shapes", {
   )
 })
 
-test_that("abstract block_config currently requires non-overlapping groups", {
-  data <- data.frame(y = 1:4, d = c(0, 0, 1, 1))
-  block_config <- data.frame(
-    n_observations = c(2L, 2L),
-    n_blocks = c(2L, 2L)
-  )
-
-  expect_error(
-    exactt:::.validate_exactt_inputs(
-      formula = y ~ d,
-      data = data,
-      parameter = "d",
-      alpha = 0.05,
-      alternative = "two_sided",
-      n_blocks = 2L,
-      block_config = block_config,
-      permutation_group = "cyclic",
-      studentize = TRUE,
-      optimization = "none",
-      control = exactt_control()
-    ),
-    "can currently only be used"
-  )
-})
-
 test_that("exactt input validation preserves default n_perms", {
   data <- data.frame(y = 1:4, d = c(0, 1, 0, 1))
   control <- exactt_control()
@@ -361,67 +360,42 @@ test_that("exactt input validation preserves default n_perms", {
   expect_null(inputs$n_perms)
 })
 
-test_that("exactt input validation allows omitted or NULL data", {
-  control <- exactt_control()
+test_that("exactt uses the formula environment for omitted or NULL data", {
+  y <- c(1, 3, 2, 5)
+  d <- c(0, 1, 0, 1)
 
-  omitted <- exactt:::.validate_exactt_inputs(
-    formula = y ~ d,
-    data = NULL,
-    parameter = "d",
-    alpha = 0.05,
-    alternative = "two_sided",
-    n_blocks = 2L,
-    studentize = TRUE,
-    optimization = "none",
-    control = control,
-    data_missing = TRUE
+  omitted <- exactt(
+    y ~ d, parameter = "d", n_blocks = 2L, studentize = FALSE,
+    optimization = "none"
   )
-  explicit_null <- exactt:::.validate_exactt_inputs(
-    formula = y ~ d,
-    data = NULL,
-    parameter = "d",
-    alpha = 0.05,
-    alternative = "two_sided",
-    n_blocks = 2L,
-    studentize = TRUE,
-    optimization = "none",
-    control = control
+  explicit_null <- exactt(
+    y ~ d, data = NULL, parameter = "d", n_blocks = 2L, studentize = FALSE,
+    optimization = "none"
   )
 
-  expect_null(omitted$data)
-  expect_null(explicit_null$data)
+  expect_named(omitted$results, "d")
+  expect_named(explicit_null$results, "d")
+  expect_equal(omitted$results$d$pvalue_curve, explicit_null$results$d$pvalue_curve)
 })
 
-test_that("exactt input validation allows omitted or NULL parameter", {
-  data <- data.frame(y = 1:4, d = c(0, 1, 0, 1))
-  control <- exactt_control(n_perms = 3L)
-
-  omitted <- exactt:::.validate_exactt_inputs(
-    formula = y ~ d,
-    data = data,
-    parameter = NULL,
-    alpha = 0.05,
-    alternative = "two_sided",
-    n_blocks = 1L,
-    studentize = TRUE,
-    optimization = "none",
-    control = control,
-    parameter_missing = TRUE
-  )
-  explicit_null <- exactt:::.validate_exactt_inputs(
-    formula = y ~ d,
-    data = data,
-    parameter = NULL,
-    alpha = 0.05,
-    alternative = "two_sided",
-    n_blocks = 1L,
-    studentize = TRUE,
-    optimization = "none",
-    control = control
+test_that("exactt selects all slopes for omitted or NULL parameter", {
+  data <- data.frame(
+    y = c(1, 3, 2, 5),
+    d = c(0, 1, 0, 1),
+    x = c(0, 0, 1, 1)
   )
 
-  expect_null(omitted$parameter)
-  expect_null(explicit_null$parameter)
+  omitted <- exactt(
+    y ~ d + x, data = data, n_blocks = 2L, studentize = FALSE,
+    optimization = "none"
+  )
+  explicit_null <- exactt(
+    y ~ d + x, data = data, parameter = NULL, n_blocks = 2L,
+    studentize = FALSE, optimization = "none"
+  )
+
+  expect_named(omitted$results, c("d", "x"))
+  expect_named(explicit_null$results, c("d", "x"))
 })
 
 test_that("exactt input validation catches missing required inputs", {
@@ -538,25 +512,6 @@ test_that("unstudentized OLS uses the supplied weights in each permutation score
     control = exactt_control(x1_annihilated = weights,
       permutation_indices = indices, basis_indices = indices, canonical_ordering = FALSE))
   expect_equal(as.numeric(as.matrix(randomization_distribution(fit, 0.5)$x)), expected)
-})
-
-test_that("exactt input validation normalizes parameter parallel settings", {
-  expect_identical(
-    exactt:::.validate_exactt_parameter_parallel(FALSE),
-    FALSE
-  )
-  expect_identical(
-    exactt:::.validate_exactt_parameter_parallel(TRUE),
-    TRUE
-  )
-  expect_identical(
-    exactt:::.validate_exactt_parameter_parallel(2),
-    2L
-  )
-  expect_error(
-    exactt:::.validate_exactt_parameter_parallel(0),
-    "`parallel` must be FALSE, TRUE, a positive integer worker count, or a parallel cluster"
-  )
 })
 
 test_that("x1_annihilated validation checks user-supplied shape", {

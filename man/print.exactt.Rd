@@ -19,6 +19,8 @@ Invisibly, \code{x}.
 \description{
 \code{print()} displays the matched call, sample sizes, significance and
 confidence levels, and the summary table for an \code{\link[=exactt]{exactt()}} fit.
+For randomized fits it prints the shared uniform draw and reports
+the realized decision as Yes or No for each coefficient.
 }
 \examples{
 df <- data.frame(

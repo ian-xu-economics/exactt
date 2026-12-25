@@ -279,15 +279,103 @@ test_that("public GA selects scalar OLS and quadratic IV objectives explicitly",
   }
 })
 
-test_that("GA full-group semantics reject fixed weights and unknown custom groups", {
+test_that("weighted fitness uses a full-sample projection for the fixed score", {
+  for (case in .fitness_reference_cases()) {
+    n <- nrow(case$indices)
+    group <- exactt:::.make_full_group_average(case$type, case$metadata, n, case$coupling)
+    moving <- which(rowSums(case$indices != seq_len(n)) > 0)
+    fixed <- setdiff(seq_len(n), moving)
+    x <- matrix((seq_len(n) * 7) %% 17 - 4)
+    nuisance <- cbind(1, seq_len(n) %% 3)
+    instruments <- cbind(seq_len(n) %% 5, (seq_len(n) * 3) %% 7)
+    for (k in 0:2) {
+      z <- if (k == 0L) x else instruments[, seq_len(k), drop = FALSE]
+      score <- function(adjusted, values) {
+        s <- crossprod(adjusted, values)
+        if (k == 0L) as.numeric(s) else sum(s^2)
+      }
+      # Hold both nuisance columns fixed so that dropping the fixed rows
+      # before fitting can materially change the projection.
+      full <- as.matrix(stats::lm.fit(nuisance, z)$residuals)
+      constant <- score(full[fixed, , drop = FALSE], x[fixed, , drop = FALSE])
+      gap <- 0
+      if (length(moving)) {
+        adjusted <- stats::lm.fit(nuisance[moving, , drop = FALSE],
+                                  z[moving, , drop = FALSE])$residuals
+        scores <- apply(case$indices, 2L, function(p) {
+          score(adjusted, x[p[moving], , drop = FALSE])
+        })
+        gap <- scores[1L] - mean(scores)
+      }
+      fitness <- function(w, instruments = z) exactt:::.ordering_fitness(
+        seq_len(n), x, nuisance, instruments, nonpermuted_cols = 1:2,
+        block_index_matrix = NULL, permutation_basis_indices = case$indices,
+        permutation_indices = case$indices, full_group_average = group,
+        full_group_objective = if (k == 0L) "slope" else "quadratic",
+        ordering_constant_weight = w
+      )
+      for (w in c(0, 0.25, 1)) {
+        expected <- if (length(fixed)) (1 - w) * gap + w * constant else gap
+        expect_equal(fitness(w), expected, tolerance = 1e-9)
+        if (k > 0L) expect_equal(fitness(w, -z), expected, tolerance = 1e-9)
+      }
+    }
+  }
+})
+
+test_that("both GA modes score fixed positions after applying each candidate", {
+  rows <- 1:10
+  data <- data.frame(y = rows^2 %% 23, x = (rows * 7) %% 11, z = (rows * 3) %% 13)
+  full <- .fitness_reference_stratum(rows, 3L)$indices
+  for (mode in c("basic", "advanced")) {
+    iv <- mode == "advanced"
+    fit <- suppressMessages(exactt(
+      if (iv) y ~ x | z else y ~ x, data, parameter = "x", n_blocks = 3L,
+      studentize = FALSE, optimization = mode,
+      control = exactt_control(
+        canonical_ordering = FALSE, ordering_constant_weight = 0.25, n_perms = 2L,
+        optimization_params = if (mode == "advanced") {
+          list(seed = 731L, popSize = 10L, run = 2L, monitor = FALSE)
+        }
+      )
+    ))
+    ga <- fit$results$x$diagnostics$ordering$result
+    expected <- apply(ga@population, 1L, function(q) {
+      x <- data$x[q]
+      z <- if (iv) data$z[q] else x
+      adjusted <- z[1:9] - mean(z[1:9])
+      scores <- apply(full, 2L, function(p) sum(adjusted * x[p[1:9]]))
+      fixed <- (z[10L] - mean(z)) * x[10L]
+      if (iv) {
+        scores <- scores^2
+        fixed <- fixed^2
+      }
+      0.75 * (scores[1L] - mean(scores)) + 0.25 * fixed
+    })
+    expect_equal(ga@fitness, expected, tolerance = 1e-9)
+  }
+})
+
+test_that("weights have no effect without fixed positions, even at weight one", {
+  case <- .fitness_reference_group(list(.fitness_reference_stratum(1:6, 3L)))
+  group <- exactt:::.make_full_group_average(case$type, case$metadata, 6L)
+  score <- function(w) exactt:::.ordering_fitness(
+    1:6, matrix(1:6), matrix(numeric(), 6L, 0L),
+    block_index_matrix = matrix(1:6, ncol = 3L), permutation_indices = case$indices,
+    full_group_average = group, ordering_constant_weight = w
+  )
+  expect_gt(score(0), 0)
+  expect_identical(score(0.25), score(0))
+  expect_identical(score(1), score(0))
+})
+
+test_that("identity-only supplied actions have zero gap and none ignores weights", {
   data <- data.frame(y = c(0, 1, 2, 4, 3, 7), x = c(0, 1, 3, 0, 1, 3))
-  expect_error(exactt(y ~ x, data, parameter = "x", n_blocks = 3L,
-    studentize = FALSE, optimization = "basic",
-    control = exactt_control(ordering_constant_weight = 0.2)), "excludes fixed observations")
   indices <- matrix(1:6, ncol = 1L)
-  expect_error(exactt(y ~ x, data, parameter = "x", n_blocks = 3L,
+  fit <- exactt(y ~ x, data, parameter = "x", n_blocks = 3L,
     studentize = FALSE, optimization = "basic", control = exactt_control(
-      permutation_indices = indices, basis_indices = indices)), "generated permutation group")
+      permutation_indices = indices, basis_indices = indices))
+  expect_identical(fit$results$x$diagnostics$ordering$result@fitnessValue, 0)
   expect_s3_class(exactt(y ~ x, data, parameter = "x", n_blocks = 3L,
     studentize = FALSE, optimization = "none", control = exactt_control(
       permutation_indices = indices, basis_indices = indices,
@@ -301,11 +389,8 @@ test_that("full-group mean metadata rejects unsupported supplied actions", {
                "partition the active rows")
   case <- .fitness_reference_group(list(.fitness_reference_stratum(1:4, 2L)))
   averaging <- exactt:::.make_full_group_average(case$type, case$metadata, 4L)
-  expect_error(exactt:::.ordering_fitness(1:4, matrix(1:4), matrix(numeric(0), 4L, 0L),
-    block_index_matrix = matrix(1:4, ncol = 2L), permutation_indices = case$indices),
-    "requires generated full-group metadata")
-  expect_error(exactt:::.prepare_ordering_optimization_params("advanced"),
-               "requires generated full-group metadata")
+  expect_equal(exactt:::.ordering_fitness(1:4, matrix(1:4), matrix(numeric(0), 4L, 0L),
+    block_index_matrix = matrix(1:4, ncol = 2L), permutation_indices = case$indices), 4)
   expect_error(exactt:::.compute_full_group_slope_fitness(matrix(1:4),
     matrix(numeric(0), 4L, 0L), cbind(1:4, 4:1), case$indices, integer(0L), averaging),
     "scalar score inputs")

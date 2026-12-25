@@ -11,18 +11,21 @@
 #'
 #' @return A named list of data frames with `lower_bound` and `upper_bound`
 #'   columns. Each row is one connected
-#'   component. A zero-row data frame denotes an empty set. Unlike a matrix of
-#'   outer bounds, this representation preserves gaps and isolated points.
+#'   component. A zero-row data frame denotes an empty set. Randomized fits
+#'   include logical `lower_closed` and `upper_closed` columns specifying
+#'   whether the corresponding endpoints belong to the set.
 #'
-#' @details The accepted null values satisfy `p(beta0) > alpha`. Requesting
+#' @details For the default test, accepted null values satisfy `p(beta0) > alpha`.
+#'   Randomized fits reuse their single uniform draw at every level. The
+#'   confidence set contains a null value when the draw exceeds the
+#'   [conditional_rejection_probability()] for that value and level. Requesting
 #'   the fitted confidence level reuses the original `alpha`. For a different
 #'   level given to at most 15 decimal places, the package takes the decimal
 #'   complement before converting the cutoff to an R number. For example,
 #'   `level = 0.90` uses the same cutoff as `alpha = 0.10`. Other levels
 #'   use floating-point subtraction. Certified integer comparisons use the
 #'   stored rank fractions. Reported bounds are numerical approximations
-#'   when boundaries cannot be represented exactly. The p-value curve
-#'   determines whether each finite endpoint is included under the same cutoff.
+#'   when boundaries cannot be represented exactly.
 #'   Coverage is marginal for each coefficient, not simultaneous across all
 #'   selected coefficients. Validity requires the exchangeability assumptions
 #'   for the chosen permutation action and a valid ordering rule.
@@ -45,6 +48,10 @@ confint.exactt <- function(object, parm = NULL, level = 0.95, ...) {
     fitted_alpha <- fit[["alpha"]]
     if (is.null(fitted_alpha)) fitted_alpha <- object[["alpha"]]
     alpha <- .confidence_level_alpha(level, fitted_alpha)
+    if (!is.null(fit$randomization_draw)) {
+      return(.randomized_inversion(fit$pvalue_curve, alpha,
+                                   fit$randomization_draw)$confidence_interval)
+    }
     .extract_confidence_interval(fit$pvalue_curve, alpha)
   })
   names(result) <- parameters

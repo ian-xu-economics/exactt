@@ -9,11 +9,18 @@
     global$stratum_coupling <- global$stratum_coupling[[parameter]]
   }
   if (!is.null(control$permutation_indices)) {
-    return(.resolve_precomputed_single_parameter_permutation_structure(
+    result <- .resolve_precomputed_single_parameter_permutation_structure(
       global = global,
       parameter = parameter,
       control = control
-    ))
+    )
+    if (!is.null(global$block_config)) {
+      config <- .resolve_single_parameter_block_config(global, parameter)
+      if (isTRUE(config$preserve_ordering_membership) && length(config$strata) > 1L) {
+        result$ordering_stratum_row_indices <- lapply(config$strata, `[[`, "row_index")
+      }
+    }
+    return(result)
   }
 
   block_config <- .resolve_single_parameter_block_config(
@@ -152,6 +159,7 @@
   )
   stratum_summary$stratum_type <- block_config$stratum_type
   is_stratified <- length(cyclic$stratum_structures) > 1L
+  stratum_row_indices <- lapply(cyclic$stratum_structures, `[[`, "row_index")
 
   list(
     parameter = parameter,
@@ -160,15 +168,11 @@
     stratum_structures = .summarize_stratum_permutation_structures(
       cyclic$stratum_structures
     ),
-    stratum_row_indices = lapply(
-      cyclic$stratum_structures,
-      function(stratum) stratum$row_index
-    ),
-    ordering_stratum_row_indices = if (is_stratified) {
-      lapply(
-        cyclic$stratum_structures,
-        function(stratum) stratum$row_index
-      )
+    stratum_row_indices = stratum_row_indices,
+    ordering_stratum_row_indices = if (
+      is_stratified && isTRUE(block_config$preserve_ordering_membership)
+    ) {
+      stratum_row_indices
     } else {
       NULL
     },

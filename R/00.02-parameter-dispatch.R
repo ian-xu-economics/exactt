@@ -1,5 +1,5 @@
 # Run the requested coefficients against the shared fit. This module owns
-# dispatch, worker lifetime, and parallel seeds, not statistical inference.
+# dispatch, worker lifetime, and parameter seeds, not statistical inference.
 
 #' Compute results for all requested parameters
 #'
@@ -8,11 +8,11 @@
 #' @param alternative Alternative hypothesis.
 #' @param studentize If `TRUE`, use a studentized statistic.
 #' @param optimization Row-ordering method.
-#' @param parallel Parameter-level parallel setting.
 #' @param control Control object from `exactt_control()`.
 #'
 #' @return A named list of `"exactt_parameter"` objects. Attribute
 #'   `"parameter_parallel"` records the parallel configuration used.
+#'   Randomized fits also carry the fit-wide `"randomization_draw"`.
 #'
 #' @details
 #' The same worker function is used for sequential and parallel execution. For
@@ -25,27 +25,51 @@
                                        alternative,
                                        studentize,
                                        optimization,
-                                       parallel,
                                        control) {
+  # Identify parameters to test
   parameter <- global$parameter
+
+  # Check for nested parallelism
   .check_exactt_parallel_layers(
-    parallel = parallel,
     n_parameters = length(parameter),
     optimization = optimization,
     control = control
   )
-  parallel_type <- control$parallel_type
+  parallel_type <- control$parallel_type # Options: "auto", "PSOCK", or "FORK"
   if (is.null(parallel_type)) {
     parallel_type <- "auto"
   }
   parallel_config <- .resolve_exactt_parameter_parallel(
-    parallel = parallel,
+    parallel = control$parallel,
     n_parameters = length(parameter),
     parallel_type = parallel_type
   )
+  # Cluster connections belong to the dispatcher. Do not serialize them in
+  # the control passed to individual workers.
+  control$parallel <- FALSE
 
-  if (!parallel_config$enabled) {
-    results <- lapply(parameter, function(current_parameter) {
+  cluster <- parallel_config$cluster
+  if (isTRUE(parallel_config$stop_cluster)) {
+    on.exit(parallel::stopCluster(cluster), add = TRUE)
+  }
+
+  # Assign permutation seeds first so the test choice cannot change sampled actions.
+  seeds <- .parameter_seeds(global$X, parameter, global$parameter_seed_ranks)
+  control$randomization_draw <- if (isTRUE(control$randomized)) {
+    .draw_randomization_uniform(control$randomization_seed)
+  }
+
+  worker <- if (parallel_config$enabled) {
+    .make_exactt_parameter_parallel_worker(
+      global = global,
+      alpha = alpha,
+      alternative = alternative,
+      studentize = studentize,
+      optimization = optimization,
+      control = control
+    )
+  } else {
+    function(current_parameter) {
       .single_parameter(
         global = global,
         parameter = current_parameter,
@@ -55,29 +79,37 @@
         optimization = optimization,
         control = control
       )
-    })
-    names(results) <- parameter
-    attr(results, "parameter_parallel") <- parallel_config$summary
-    return(results)
+    }
   }
 
-  cluster <- parallel_config$cluster
-  if (isTRUE(parallel_config$stop_cluster)) {
-    on.exit(parallel::stopCluster(cluster), add = TRUE)
-  }
-  worker <- .make_exactt_parameter_parallel_worker(
-    global = global,
-    alpha = alpha,
-    alternative = alternative,
-    studentize = studentize,
-    optimization = optimization,
-    control = control
-  )
+  results <- .apply_seeded_parameters(parameter, seeds, worker, cluster)
+  names(results) <- parameter
+  attr(results, "parameter_parallel") <- parallel_config$summary
+  attr(results, "randomization_draw") <- control$randomization_draw
+  results
+}
 
-  # Assign randomness to parameters, not worker scheduling. Serial execution
-  # retains its existing RNG sequence; parallel runs use these master-drawn
-  # seeds with the master's RNG kinds, independently of cluster size/type.
-  parameter_seeds <- sample.int(.Machine$integer.max, length(parameter))
+# A dedicated seed replays the draw while preserving the caller's stream.
+.draw_randomization_uniform <- function(seed) {
+  if (!is.null(seed)) {
+    # The dispatcher's parameter seed draw has already initialized .Random.seed.
+    saved_seed <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
+    on.exit(assign(".Random.seed", saved_seed, envir = globalenv()), add = TRUE)
+    set.seed(seed)
+  }
+  stats::runif(1L)
+}
+
+.parameter_seeds <- function(
+    X, parameter,
+    ranks = .canonical_column_order_by_marginals(X)$parameter_seed_ranks
+) {
+  rank_seeds <- sample.int(.Machine$integer.max, max(ranks))
+  column_seeds <- rank_seeds[ranks]
+  column_seeds[match(parameter, colnames(X))]
+}
+
+.apply_seeded_parameters <- function(parameter, seeds, worker, cluster) {
   rng_kind <- RNGkind()
   seeded_worker <- function(index, parameter, seeds, rng_kind, worker) {
     old_kind <- RNGkind()
@@ -96,20 +128,23 @@
     worker(parameter[[index]])
   }
   environment(seeded_worker) <- baseenv()
-  results <- parallel::parLapply(
-    cluster, seq_along(parameter), seeded_worker,
-    parameter = parameter, seeds = parameter_seeds,
-    rng_kind = rng_kind, worker = worker
-  )
-  names(results) <- parameter
-  attr(results, "parameter_parallel") <- parallel_config$summary
-  results
+  if (is.null(cluster)) {
+    return(lapply(
+      seq_along(parameter), seeded_worker,
+      parameter = parameter, seeds = seeds, rng_kind = rng_kind, worker = worker
+    ))
+  } else{
+    return(parallel::parLapply(
+      cluster, seq_along(parameter), seeded_worker,
+      parameter = parameter, seeds = seeds, rng_kind = rng_kind, worker = worker
+    ))
+  }
 }
 
 # Resolve the parameter-level parallel plan.
 .resolve_exactt_parameter_parallel <- function(parallel,
-                                                n_parameters,
-                                                parallel_type = "auto") {
+                                               n_parameters,
+                                               parallel_type = "auto") {
   if (n_parameters <= 1L || identical(parallel, FALSE)) {
     return(.make_parameter_parallel_config(
       enabled = FALSE,
@@ -214,20 +249,17 @@
 }
 
 # Reject nested parameter-level and GA-level parallelism.
-.check_exactt_parallel_layers <- function(parallel,
-                                           n_parameters,
-                                           optimization,
-                                           control) {
+.check_exactt_parallel_layers <- function(n_parameters, optimization, control) {
   if (n_parameters <= 1L ||
-      identical(parallel, FALSE) ||
-      identical(optimization, "none") ||
+      identical(control$parallel, FALSE) ||
+      !identical(optimization, "advanced") ||
       !.optimization_params_use_parallel(control$optimization_params)) {
     return(invisible(TRUE))
   }
 
   .abort(
     paste(
-      "Parameter-level `parallel` cannot be used together with",
+      "`control$parallel` cannot be used together with",
       "`control$optimization_params$parallel`.",
       "Choose one parallel layer to avoid nested parallel workers."
     ),

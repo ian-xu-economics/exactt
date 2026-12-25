@@ -11,15 +11,6 @@ test_that("comparison cutoff rejects invalid scalar values", {
   }
 })
 
-test_that("saved controls normalize a retired selector and missing cutoff", {
-  control <- exactt_control()
-  control$comparison_method <- "legacy"
-  control$comparison_tolerance <- NULL
-  normalized <- exactt:::.normalize_exactt_control(control)
-  expect_false("comparison_method" %in% names(normalized))
-  expect_identical(normalized$comparison_tolerance, 100 * .Machine$double.eps)
-})
-
 test_that("all ordinary statistic dispatch paths carry the selected cutoff", {
   y <- matrix(c(1, 3, 2, 5), ncol = 1L)
   x <- matrix(c(0, 1, 0, 1), ncol = 1L)

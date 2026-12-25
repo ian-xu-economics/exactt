@@ -1,28 +1,24 @@
-# Current validating wrapper: full-group metadata is mandatory, and instrument
-# dimension does not choose between the OLS slope and IV quadratic objectives.
+# Generated actions use group moments. Explicit actions use their column mean.
 .ordering_fitness <- function(permutation, x1, x2, z = NULL,
                                nonpermuted_cols = integer(0L), block_index_matrix,
                                permutation_basis_indices = NULL, permutation_indices,
                                full_group_average = NULL,
-                               full_group_objective = "slope") {
-  if (is.null(full_group_average)) {
-    .abort("Current ordering fitness requires generated full-group metadata.", call. = FALSE)
-  }
+                               full_group_objective = "slope",
+                               ordering_constant_weight = 0) {
   context <- .prepare_ordering_fitness_context(
     x1, x2, z, nonpermuted_cols, block_index_matrix,
     permutation_basis_indices, permutation_indices,
+    ordering_constant_weight = ordering_constant_weight,
     full_group_average = full_group_average,
     full_group_objective = full_group_objective
   )
   .ordering_fitness_from_context(permutation, context, validate_permutation = TRUE)
 }
 
-# Score a candidate with the user-requested full-group objective only.
+# The fixed score is constant across group actions for a given candidate.
+# Different candidates can put different observations in the fixed positions.
 .ordering_fitness_from_context <- function(permutation, context,
                                             validate_permutation = FALSE) {
-  if (is.null(context$full_group_average)) {
-    .abort("Current ordering fitness requires generated full-group metadata.", call. = FALSE)
-  }
   if (isTRUE(validate_permutation)) {
     .check_ordering_permutation(permutation, context$n_original)
     if (length(permutation) < context$n_obs) {
@@ -30,14 +26,27 @@
     }
   }
   inputs <- .apply_ordering_fitness_permutation(context, permutation)
-  objective <- if (context$full_group_objective == "quadratic")
-    .compute_full_group_quadratic_fitness else .compute_full_group_slope_fitness
-  objective(
-    x1 = inputs$x1_full, x2 = inputs$x2_full, z = inputs$z_full,
-    permutation_basis_indices = inputs$permutation_basis_indices_full,
-    nonpermuted_cols = inputs$nonpermuted_cols,
-    group_average = context$full_group_average
-  )
+  weight <- context$ordering_constant_weight
+  if (weight > 0) {
+    fixed <- .compute_ordering_fixed_fitness(
+      inputs, context$fixed_rows, context$full_group_objective
+    )
+    if (weight == 1) return(fixed)
+  }
+  moving <- if (is.null(context$full_group_average)) {
+    .compute_supplied_ordering_fitness(inputs, context)
+  } else {
+    objective <- if (context$full_group_objective == "quadratic")
+      .compute_full_group_quadratic_fitness else .compute_full_group_slope_fitness
+    objective(
+      x1 = inputs$x1_full, x2 = inputs$x2_full, z = inputs$z_full,
+      permutation_basis_indices = inputs$permutation_basis_indices_full,
+      nonpermuted_cols = inputs$nonpermuted_cols,
+      group_average = context$full_group_average
+    )
+  }
+  if (weight == 0) return(moving)
+  (1 - weight) * moving + weight * fixed
 }
 
 #' Prepare data used by the ordering fitness function
@@ -57,8 +66,7 @@
 #'
 #' @details
 #' This context lets the GA fitness function avoid repeated validation and
-#' repeated trimming to the effective sample. Current evaluators require
-#' generated full-group metadata rather than treating supplied columns as G.
+#' repeated trimming to the effective sample.
 #'
 #' @noRd
 .prepare_ordering_fitness_context <- function(
@@ -70,7 +78,6 @@
     permutation_basis_indices,
     permutation_indices,
     ordering_constant_weight = 0,
-    randomized_row_index = NULL,
     full_group_average = NULL,
     full_group_objective = "slope"
 ) {
@@ -83,7 +90,15 @@
     upper = 1
   )
 
-  n_obs <- nrow(permutation_indices)
+  if (is.null(full_group_average) && !is.matrix(permutation_indices)) {
+    .abort("Ordering needs a generated group or a matrix of permutation indices.",
+           call. = FALSE)
+  }
+  n_obs <- if (is.null(full_group_average)) {
+    nrow(permutation_indices)
+  } else {
+    full_group_average$n_obs
+  }
   n_original <- nrow(x1)
 
   if (n_original < n_obs) {
@@ -104,29 +119,31 @@
       .abort("`z` must have the same number of rows as `x1`.", call. = FALSE)
     }
   }
-  if (!is.null(full_group_average)) {
-    full_group_objective <- match.arg(full_group_objective, c("slope", "quadratic"))
-    if (ncol(x1) != 1L) {
-      .abort("Full-group ordering requires a single variable of interest.", call. = FALSE)
-    }
-    if (ordering_constant_weight != 0) {
-      .abort("Full-group ordering excludes fixed observations; ",
-             "`ordering_constant_weight` must be zero.", call. = FALSE)
-    }
-    if (full_group_average$n_obs != n_obs) {
-      .abort("Full-group ordering metadata must match the active rows.", call. = FALSE)
-    }
+  full_group_objective <- match.arg(full_group_objective, c("slope", "quadratic"))
+  if (ncol(x1) != 1L || (full_group_objective == "slope" && ncol(z) != 1L)) {
+    .abort("Ordering requires a scalar target and scalar OLS scores.", call. = FALSE)
+  }
+  active_row_index <- seq_len(n_obs)
+  if (!is.null(block_index_matrix)) .check_block_index_matrix(block_index_matrix)
+  if (is.null(permutation_basis_indices) && .needs_ordering_secondary_design(x2)) {
+    .abort("`permutation_basis_indices` must be supplied for nuisance regressors.",
+           call. = FALSE)
+  }
+  if (!is.null(permutation_basis_indices)) {
+    .check_ordering_active_index_matrix(permutation_basis_indices, "basis_indices", n_obs)
+    permutation_basis_indices <- permutation_basis_indices[active_row_index, , drop = FALSE]
   }
 
-  index_context <- .prepare_ordering_index_context(
-    block_index_matrix = block_index_matrix,
-    permutation_indices = permutation_indices,
-    permutation_basis_indices = permutation_basis_indices,
-    needs_basis_indices = .needs_ordering_secondary_design(x2),
-    randomized_row_index = randomized_row_index,
-    n_obs = n_obs
-  )
-  active_row_index <- seq_len(n_obs)
+  fixed_rows <- full_group_average$fixed_rows
+  supplied_indices <- NULL
+  if (is.null(full_group_average)) {
+    .check_ordering_active_index_matrix(permutation_indices, "permutation_indices", n_obs)
+    fixed <- .fixed_index_rows(permutation_indices)
+    fixed_rows <- which(fixed)
+    supplied_indices <- if (any(fixed)) {
+      permutation_indices[!fixed, , drop = FALSE]
+    } else permutation_indices
+  }
 
   list(
     x1 = x1,
@@ -135,135 +152,55 @@
     n_original = n_original,
     n_obs = n_obs,
     active_row_index = active_row_index,
+    # Without fixed positions even weight one uses the unscaled moving score.
+    ordering_constant_weight = if (length(fixed_rows)) {
+      ordering_constant_weight
+    } else 0,
     full_group_average = full_group_average,
     full_group_objective = full_group_objective,
     nonpermuted_cols = .resolve_ordering_nonpermuted_cols(
       x2,
       nonpermuted_cols
     ),
-    permutation_basis_indices_full = index_context$permutation_basis_indices_full
+    fixed_rows = fixed_rows,
+    moving_rows = setdiff(active_row_index, fixed_rows),
+    supplied_indices = supplied_indices,
+    permutation_basis_indices_full = permutation_basis_indices
   )
 }
 
-.prepare_ordering_index_context <- function(block_index_matrix,
-                                            permutation_indices,
-                                            permutation_basis_indices,
-                                            needs_basis_indices,
-                                            randomized_row_index,
-                                            n_obs) {
-  if (is.null(block_index_matrix)) {
-    return(.prepare_stratified_ordering_index_context(
-      permutation_indices = permutation_indices,
-      permutation_basis_indices = permutation_basis_indices,
-      needs_basis_indices = needs_basis_indices,
-      randomized_row_index = randomized_row_index,
-      n_obs = n_obs
-    ))
+# Each supplied column has weight 1/m, including repeats. Work in batches so
+# a candidate does not require another full n-by-m double matrix.
+.compute_supplied_ordering_fitness <- function(inputs, context) {
+  indices <- context$supplied_indices
+  if (!nrow(indices)) return(0)
+  rows <- context$moving_rows
+  adjusted <- .compute_ordering_adjusted_z(
+    inputs$z_full, inputs$x2_full, inputs$permutation_basis_indices_full,
+    inputs$nonpermuted_cols, rows
+  )
+  x <- inputs$x1_full
+  target <- x[rows, , drop = FALSE]
+  quadratic <- context$full_group_objective == "quadratic"
+  if (quadratic) identity <- as.vector(crossprod(adjusted, target))
+  m <- ncol(indices)
+  batch <- max(1L, 131072L %/% nrow(indices))
+  value <- 0
+  for (start in seq.int(1L, m, by = batch)) {
+    cols <- seq.int(start, min(m, start + batch - 1L))
+    permuted <- matrix(x[as.vector(indices[, cols, drop = FALSE])], nrow(indices))
+    if (quadratic) {
+      scores <- crossprod(adjusted, permuted)
+      value <- value + sum((identity - scores) * (identity + scores)) / m
+    } else {
+      value <- value + as.numeric(crossprod(adjusted, target - rowMeans(permuted))) *
+        (length(cols) / m)
+    }
   }
-
-  .check_block_index_matrix(block_index_matrix)
-  n_rand <- max(block_index_matrix)
-
-  .check_ordering_index_matrix(
-    permutation_indices,
-    "permutation_indices",
-    n_rand,
-    n_obs
-  )
-
-  if (isTRUE(needs_basis_indices)) {
-    if (is.null(permutation_basis_indices)) {
-      .abort(
-        "`permutation_basis_indices` must be supplied when `x2` contains non-intercept columns.",
-        call. = FALSE
-      )
-    }
-
-    .check_ordering_index_matrix(
-      permutation_basis_indices,
-      "permutation_basis_indices",
-      n_rand,
-      n_obs
-    )
+  if (!is.finite(value)) {
+    .abort("The supplied permutation objective overflowed. Rescale the design.", call. = FALSE)
   }
-
-  active_row_index <- seq_len(n_obs)
-  randomized_row_index <- seq_len(n_rand)
-  list(
-    randomized_row_index = randomized_row_index,
-    permutation_indices_full = permutation_indices[active_row_index, , drop = FALSE],
-    permutation_indices_randomized = permutation_indices[
-      randomized_row_index,
-      ,
-      drop = FALSE
-    ],
-    permutation_basis_indices_full = if (is.null(permutation_basis_indices)) {
-      NULL
-    } else {
-      permutation_basis_indices[active_row_index, , drop = FALSE]
-    },
-    permutation_basis_indices_randomized = if (is.null(permutation_basis_indices)) {
-      NULL
-    } else {
-      permutation_basis_indices[randomized_row_index, , drop = FALSE]
-    }
-  )
-}
-
-.prepare_stratified_ordering_index_context <- function(permutation_indices,
-                                                       permutation_basis_indices,
-                                                       needs_basis_indices,
-                                                       randomized_row_index,
-                                                       n_obs) {
-  active_row_index <- seq_len(n_obs)
-  .check_ordering_active_index_matrix(
-    index_matrix = permutation_indices,
-    name = "permutation_indices",
-    n_obs = n_obs
-  )
-  randomized_row_index <- .resolve_ordering_randomized_rows(
-    permutation_indices = permutation_indices,
-    randomized_row_index = randomized_row_index,
-    n_obs = n_obs
-  )
-
-  if (isTRUE(needs_basis_indices)) {
-    if (is.null(permutation_basis_indices)) {
-      .abort(
-        "`permutation_basis_indices` must be supplied when `x2` contains non-intercept columns.",
-        call. = FALSE
-      )
-    }
-    .check_ordering_active_index_matrix(
-      index_matrix = permutation_basis_indices,
-      name = "permutation_basis_indices",
-      n_obs = n_obs
-    )
-  }
-
-  list(
-    randomized_row_index = randomized_row_index,
-    permutation_indices_full = permutation_indices[active_row_index, , drop = FALSE],
-    permutation_indices_randomized = .make_relative_ordering_index_matrix(
-      index_matrix = permutation_indices[randomized_row_index, , drop = FALSE],
-      row_index = randomized_row_index,
-      name = "permutation_indices"
-    ),
-    permutation_basis_indices_full = if (is.null(permutation_basis_indices)) {
-      NULL
-    } else {
-      permutation_basis_indices[active_row_index, , drop = FALSE]
-    },
-    permutation_basis_indices_randomized = if (is.null(permutation_basis_indices)) {
-      NULL
-    } else {
-      .make_relative_ordering_index_matrix(
-        index_matrix = permutation_basis_indices[randomized_row_index, , drop = FALSE],
-        row_index = randomized_row_index,
-        name = "permutation_basis_indices"
-      )
-    }
-  )
+  value
 }
 
 # Apply a candidate row order to the fitness context.
@@ -282,9 +219,6 @@
 # Close over the context for GA's permutation optimizer.
 .make_ordering_fitness_function <- function(context,
                                             stratified_ordering_context = NULL) {
-  if (is.null(context$full_group_average)) {
-    .abort("Current ordering fitness requires generated full-group metadata.", call. = FALSE)
-  }
   fitness_env <- new.env(parent = environment(.ordering_fitness_from_context))
   fitness_env$context <- context
   fitness_env$stratified_ordering_context <- stratified_ordering_context
@@ -505,11 +439,10 @@
 #'
 #' @details
 #' The optimizer owns GA fields that define the search space and fitness
-#' function. User settings may tune allowed GA controls, but cannot replace
-#' those fields.
+#' function. Only advanced mode accepts user settings for the GA controls.
 #'
 #' @noRd
-.build_ordering_optimization_params <- function(
+.prepare_ordering_optimization_params <- function(
     optimization,
     optimization_params = NULL,
     x1,
@@ -527,7 +460,7 @@
 ) {
   optimization <- match.arg(optimization, c("basic", "none", "advanced"))
 
-  if (is.null(optimization_params)) {
+  if (optimization == "basic" || is.null(optimization_params)) {
     optimization_params <- list()
   }
   if (!is.list(optimization_params)) {
@@ -541,9 +474,6 @@
     .check_scalar_integer(n_original, "n_original", lower = 1L)
     n_original <- as.integer(n_original)
 
-    optimization_params <- .sanitize_ordering_optimization_params(
-      optimization_params
-    )
     optimization_params <- .apply_ordering_optimization_defaults(
       optimization = optimization,
       optimization_params = optimization_params
@@ -592,18 +522,6 @@
   optimization_params
 }
 
-# Current GA construction must never infer a full group from an arbitrary list
-# of supplied scoring columns. The public pipeline supplies generated metadata.
-.prepare_ordering_optimization_params <- function(optimization, ...,
-                                                   full_group_average = NULL,
-                                                   full_group_objective = "slope") {
-  if (optimization != "none" && is.null(full_group_average)) {
-    .abort("Current GA ordering requires generated full-group metadata.", call. = FALSE)
-  }
-  .build_ordering_optimization_params(optimization, ...,
-    full_group_average = full_group_average, full_group_objective = full_group_objective)
-}
-
 .validate_stratified_ordering_suggestions <- function(optimization_params,
                                                       context) {
   if (!("suggestions" %in% names(optimization_params)) ||
@@ -638,19 +556,11 @@
   optimization <- match.arg(optimization, c("basic", "advanced"))
 
   if (optimization == "basic") {
-    if ("maxiter" %in% names(optimization_params) &&
-        !.is_scalar_equal(optimization_params$maxiter, 10)) {
-      .warn("Custom 'maxiter' value is ignored when `optimization = \"basic\"`.")
-    }
-    optimization_params$maxiter <- 10L
-
-    if (!("monitor" %in% names(optimization_params))) {
-      optimization_params$monitor <- FALSE
-    }
+    return(list(maxiter = 10L, monitor = FALSE, seed = 31740L, parallel = FALSE))
   }
 
-  if (optimization == "advanced" &&
-      !("maxiter" %in% names(optimization_params))) {
+  optimization_params <- .sanitize_ordering_optimization_params(optimization_params)
+  if (!("maxiter" %in% names(optimization_params))) {
     optimization_params$maxiter <- 100L
   }
 
@@ -715,13 +625,6 @@
   invisible(TRUE)
 }
 
-.is_scalar_equal <- function(x, value) {
-  is.numeric(x) &&
-    length(x) == 1L &&
-    !is.na(x) &&
-    isTRUE(x == value)
-}
-
 # Warn about user-supplied GA fields that are owned by ordering optimization.
 .sanitize_ordering_optimization_params <- function(optimization_params) {
   if ("type" %in% names(optimization_params)) {
@@ -754,8 +657,10 @@
     z,
     x2,
     permutation_basis_indices,
-    nonpermuted_cols
+    nonpermuted_cols,
+    rows = NULL
 ) {
+  if (!is.null(rows)) z <- z[rows, , drop = FALSE]
   if (ncol(x2) == 0L) {
     return(z)
   }
@@ -764,7 +669,7 @@
     return(sweep(z, 2L, colMeans(z), check.margin = FALSE))
   }
 
-  design <- .assemble_permuted_columns(x2, permutation_basis_indices, nonpermuted_cols)
+  design <- .assemble_permuted_columns(x2, permutation_basis_indices, nonpermuted_cols, rows = rows)
   qr.resid(.design_qr(design), z)
 }
 
@@ -843,35 +748,6 @@
   invisible(TRUE)
 }
 
-.check_ordering_index_matrix <- function(index_matrix, name, n_rand, n_obs = n_rand) {
-  if (!is.matrix(index_matrix) ||
-      !is.numeric(index_matrix) ||
-      nrow(index_matrix) < n_obs ||
-      ncol(index_matrix) < 1L) {
-    .abort(
-      "`", name, "` must be a numeric matrix with at least the active observation rows.",
-      call. = FALSE
-    )
-  }
-
-  randomized_slice <- index_matrix[seq_len(n_rand), , drop = FALSE]
-  active_slice <- index_matrix[seq_len(n_obs), , drop = FALSE]
-
-  if (anyNA(active_slice) ||
-      any(!is.finite(active_slice)) ||
-      any(active_slice != floor(active_slice)) ||
-      any(active_slice < 1L) ||
-      any(active_slice > n_obs) ||
-      any(randomized_slice > n_rand)) {
-    .abort(
-      "`", name, "` must contain positive integer indices for the active rows, and randomized rows must index the randomized prefix.",
-      call. = FALSE
-    )
-  }
-
-  invisible(TRUE)
-}
-
 .check_ordering_active_index_matrix <- function(index_matrix, name, n_obs) {
   if (!is.matrix(index_matrix) ||
       !is.numeric(index_matrix) ||
@@ -896,41 +772,4 @@
   }
 
   invisible(TRUE)
-}
-
-.resolve_ordering_randomized_rows <- function(permutation_indices,
-                                              randomized_row_index,
-                                              n_obs) {
-  if (is.null(randomized_row_index)) {
-    randomized_row_index <- which(!.fixed_index_rows(
-      permutation_indices[seq_len(n_obs), , drop = FALSE]
-    ))
-  }
-
-  if (!is.numeric(randomized_row_index) ||
-      anyNA(randomized_row_index) ||
-      any(!is.finite(randomized_row_index)) ||
-      any(randomized_row_index != floor(randomized_row_index)) ||
-      any(randomized_row_index < 1L) ||
-      any(randomized_row_index > n_obs) ||
-      anyDuplicated(randomized_row_index) > 0L) {
-    .abort(
-      "`randomized_row_index` must contain unique active row indices.",
-      call. = FALSE
-    )
-  }
-
-  as.integer(randomized_row_index)
-}
-
-.make_relative_ordering_index_matrix <- function(index_matrix, row_index, name) {
-  out <- match(as.integer(index_matrix), as.integer(row_index))
-  if (anyNA(out)) {
-    .abort(
-      "`", name, "` must map randomized rows within the randomized row set.",
-      call. = FALSE
-    )
-  }
-
-  matrix(out, nrow = nrow(index_matrix), ncol = ncol(index_matrix))
 }

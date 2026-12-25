@@ -133,32 +133,45 @@ test_that("ordering optimization preserves explicit GA parallel requests", {
   )
 })
 
-test_that("basic ordering optimization ignores custom maxiter but allows custom monitor", {
-  block_index_matrix <- matrix(1:4, nrow = 2L)
-  permutation_indices <- matrix(1:4, ncol = 1L)
-
-  expect_warning(
-    params <- exactt:::.prepare_ordering_optimization_params(
-        optimization = "basic",
-        optimization_params = list(
-          maxiter = 25L,
-          monitor = TRUE,
-          seed = 1L
-        ),
-        x1 = matrix(c(1, 2, 4, 7), ncol = 1L),
-        x2 = matrix(numeric(0L), nrow = 4L, ncol = 0L),
-        block_index_matrix = block_index_matrix,
-        full_group_average = .ordering_test_full_group(list(1:4), 2L, 4L),
-        permutation_indices = permutation_indices,
-        n_original = 4L
-      ),
-    "Custom 'maxiter' value is ignored",
-    fixed = TRUE
+test_that("only advanced mode accepts GA overrides", {
+  overrides <- list(maxiter = 25L, run = 3L, popSize = 12L, monitor = TRUE,
+                    seed = 1L, parallel = 2L, pcrossover = 0.5, pmutation = 0.2)
+  params <- function(mode, settings) exactt:::.prepare_ordering_optimization_params(
+    optimization = mode, optimization_params = settings,
+    x1 = matrix(c(1, 2, 4, 7), ncol = 1L),
+    x2 = matrix(numeric(0L), nrow = 4L, ncol = 0L),
+    block_index_matrix = matrix(1:4, nrow = 2L),
+    full_group_average = .ordering_test_full_group(list(1:4), 2L, 4L),
+    permutation_indices = matrix(1:4, ncol = 1L)
   )
+  basic <- params("basic", overrides)
+  preset <- params("basic", NULL)
+  basic$fitness <- preset$fitness <- NULL
+  expect_identical(basic, preset)
+  expect_identical(params("advanced", overrides)[names(overrides)], overrides)
+})
 
-  expect_identical(params$maxiter, 10L)
-  expect_identical(params$monitor, TRUE)
-  expect_identical(params$seed, 1L)
+test_that("basic warns once per fit and does not change a reusable control", {
+  rows <- 1:12
+  data <- data.frame(y = rows^2 %% 23, x = (rows * 7) %% 11, z = (rows * 3) %% 13)
+  options <- list(maxiter = 1L, popSize = 12L, seed = 7L, monitor = FALSE)
+  control <- exactt_control(optimization_params = options)
+  fit <- function(mode, settings) exactt(
+    y ~ x + z, data, parameter = c("x", "z"), n_blocks = 3L,
+    optimization = mode, studentize = FALSE, control = settings
+  )
+  baseline <- fit("basic", exactt_control())
+  expect_warning(basic <- fit("basic", control), "optimization_params.*ignored.*advanced")
+  expect_identical(control$optimization_params, options)
+  advanced <- suppressMessages(fit("advanced", control))
+  for (term in c("x", "z")) {
+    ga <- function(object) object$results[[term]]$diagnostics$ordering$result
+    expect_identical(ga(basic)@population, ga(baseline)@population)
+    expect_identical(ga(basic)@fitness, ga(baseline)@fitness)
+    expect_equal(ga(advanced)@iter, 1L)
+    expect_equal(nrow(ga(advanced)@population), 12L)
+  }
+  expect_silent(fit("none", control))
 })
 
 test_that("ordering optimization params warn for ignored GA arguments", {
@@ -171,7 +184,7 @@ test_that("ordering optimization params warn for ignored GA arguments", {
 
   expect_warning(
     exactt:::.prepare_ordering_optimization_params(
-      optimization = "basic",
+      optimization = "advanced",
       optimization_params = list(type = "real-valued"),
       x1 = matrix(c(1, 2, 4, 7), ncol = 1L),
       x2 = matrix(numeric(0L), nrow = 4L, ncol = 0L),
@@ -269,7 +282,6 @@ test_that("stratified ordering optimization params install custom operators", {
 
   params <- exactt:::.prepare_ordering_optimization_params(
     optimization = "basic",
-    optimization_params = list(popSize = 4L),
     x1 = matrix(seq_len(6L), ncol = 1L),
     x2 = matrix(numeric(0L), nrow = 6L, ncol = 0L),
     block_index_matrix = NULL,
@@ -285,7 +297,7 @@ test_that("stratified ordering optimization params install custom operators", {
   expect_true(is.finite(params$fitness(c(2L, 1L, 3L, 5L, 4L, 6L))))
   expect_error(
     exactt:::.prepare_ordering_optimization_params(
-      optimization = "basic",
+      optimization = "advanced",
       optimization_params = list(
         popSize = 4L,
         suggestions = matrix(c(1L, 4L, 3L, 2L, 5L, 6L), nrow = 1L)

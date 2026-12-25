@@ -11,6 +11,33 @@
                                max_batch_cells, moments$active)
     }
     if (!is.null(moments$positions)) scales <- lapply(scales, `[`, moments$positions)
+    # The generated denominator orbit commutes with every action and includes
+    # the intercept. If Py=y or Py=c-y, the squared pivotal residual is fixed.
+    same <- logical(ncol(permutation_indices))
+    if (isTRUE(context$generated_group) && length(moments$active) > 1L) {
+      complement <- .comparison_constant_complement(y)
+      columns <- moments$active[-1L]
+      width <- .direct_batch_size(length(y))
+      for (start in seq.int(1L, length(columns), by = width)) {
+        batch <- columns[seq.int(start, min(start + width - 1L, length(columns)))]
+        same[batch] <- .comparison_matching_columns(y, y, permutation_indices, batch)
+        other <- batch[!same[batch]]
+        if (!is.null(complement) && length(other)) {
+          same[other] <- .comparison_matching_columns(y, complement, permutation_indices, other)
+        }
+      }
+      scales$variance[same] <- scales$variance[1L]
+      scales$gap[same] <- 0
+      scales$sigma[same] <- scales$sigma[1L]
+    }
+    # Equal variance follows either from a certified weight symmetry (the
+    # action was omitted from active) or from the outcome symmetry above.
+    if (isTRUE(context$generated_group) && ncol(basis) == 2L &&
+        ncol(permutation_indices) == 2L && all(permutation_indices == basis)) {
+      p <- basis[, 2L]
+      scales$paired_common <- all(p[p] == seq_along(y)) &&
+        (!2L %in% moments$active || same[2L])
+    }
     return(list(scales = scales))
   }
 

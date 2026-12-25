@@ -1,9 +1,12 @@
 #' Summarize an exact test fit
 #'
-#' `summary()` builds a compact table of estimates, p-values, confidence-set
-#' bounds, and degrees of freedom for an [exactt()] fit.
+#' `summary()` reports estimates, confidence-set bounds, and degrees of
+#' freedom for an [exactt()] fit. Conservative tests report the p-value.
+#' Randomized tests report the conditional rejection probability and the
+#' decision for the zero null using the fitted uniform draw.
 #'
-#' If `alpha` is supplied, confidence sets are recomputed at that level. The
+#' If `alpha` is supplied, confidence sets and randomized decisions are
+#' recomputed at that level using the original draw. The
 #' printed lower and upper bounds are the convex hull of the confidence set.
 #' Full, possibly disjoint confidence sets remain in the parameter results.
 #'
@@ -17,6 +20,11 @@
 #' `confidence_intervals`, `sample_size`, and `randomized_sample_size`.
 #' Each data frame in `confidence_intervals` reports `lower_bound` and
 #' `upper_bound`, with one row per confidence-set component.
+#' Randomized fits also report `lower_closed` and `upper_closed` to indicate
+#' endpoint inclusion. Their named `conditional_rejection_probability_curves`
+#' list gives the rejection probability at the requested level on each open
+#' interval and at each breakpoint. The `detailed` list contains the
+#' conventional p-value curves for both test modes.
 #' For fits with parameter-specific permutation structures,
 #' `randomized_sample_size` is resolved from the parameter results.
 #'
@@ -71,6 +79,8 @@ summary.exactt <- function(object, alpha = NULL, ...) {
 #'
 #' `print()` displays the matched call, sample sizes, significance and
 #' confidence levels, and the summary table for an [exactt()] fit.
+#' For randomized fits it prints the shared uniform draw and reports
+#' the realized decision as Yes or No for each coefficient.
 #'
 #' @param x An object returned by [exactt()].
 #' @param digits Number of digits used to round the summary table.
@@ -112,12 +122,24 @@ print.exactt <- function(x, digits = 5L, ...) {
     "% | Confidence level: ", 100 * (1 - object$alpha), "%\n",
     sep = ""
   )
+  if (!is.null(object$randomization_draw)) {
+    cat("Randomization draw (U): ",
+        format(object$randomization_draw, digits = 17L), "\n", sep = "")
+  }
   cat("\nSummary:\n")
-  print.default(
-    round(object$summary, digits = as.integer(digits)),
-    print.gap = 2L,
-    quote = FALSE
-  )
+  if (is.null(object$randomization_draw)) {
+    print.default(
+      round(object$summary, digits = as.integer(digits)),
+      print.gap = 2L,
+      quote = FALSE
+    )
+  } else {
+    display <- object$summary
+    numeric_columns <- vapply(display, is.numeric, logical(1L))
+    display[numeric_columns] <- lapply(display[numeric_columns], round, digits)
+    display$Reject <- ifelse(display$Reject, "Yes", "No")
+    print(display, right = TRUE)
+  }
   .print_disjoint_confidence_set_alert(object$disjoint_confidence_sets)
 
   invisible(x)
@@ -150,10 +172,16 @@ print.exactt <- function(x, digits = 5L, ...) {
 .add_exactt_reporting_components <- function(object) {
   object$summary <- .make_exactt_summary_table(object$results)
   object$detailed <- .make_exactt_detailed_curves(object$results)
-  object$confidence_intervals <- lapply(
-    object$results,
-    function(result) result$confidence_interval[c("lower_bound", "upper_bound")]
-  )
+  interval_columns <- c("lower_bound", "upper_bound")
+  if (!is.null(object$randomization_draw)) {
+    interval_columns <- c(interval_columns, "lower_closed", "upper_closed")
+    object$conditional_rejection_probability_curves <- lapply(
+      object$results, "[[", "conditional_rejection_probability_curve"
+    )
+  }
+  object$confidence_intervals <- lapply(object$results, function(result) {
+    result$confidence_interval[interval_columns]
+  })
   object$disjoint_confidence_sets <- .find_disjoint_confidence_sets(
     object$confidence_intervals
   )
@@ -314,15 +342,13 @@ print.exactt <- function(x, digits = 5L, ...) {
     pvalue_curve = result$pvalue_curve,
     estimate = result$estimate,
     alpha = alpha,
-    null_value = 0
+    null_value = 0,
+    randomization_draw = result$randomization_draw
   )
 
-  result$p_value <- inference$p_value
-  result$alpha <- inference$alpha
-  result$confidence_level <- inference$confidence_level
-  result$confidence_interval <- inference$confidence_interval
-  result$confidence_hull <- inference$confidence_hull
-  result$summary <- inference$summary
+  inference$estimate <- NULL
+  inference$null_value <- NULL
+  result[names(inference)] <- inference
   result
 }
 
@@ -345,6 +371,10 @@ print.exactt <- function(x, digits = 5L, ...) {
 
 # Append or replace the degrees-of-freedom column.
 .add_degrees_freedom_to_summary <- function(summary, degrees_freedom) {
+  if ("Reject" %in% colnames(summary)) {
+    summary[["d.f."]] <- degrees_freedom
+    return(summary)
+  }
   if ("d.f." %in% colnames(summary)) {
     summary[, "d.f."] <- degrees_freedom
     return(summary[

@@ -131,16 +131,6 @@ test_that("canonical ordering cannot depend on outcome or its scale", {
   }
 })
 
-test_that("older exactt control objects receive new option defaults", {
-  control <- exactt_control(permutation_algorithm = "heap")
-  control$permutation_method <- control$permutation_algorithm
-  control$permutation_algorithm <- NULL
-  control$canonical_ordering <- NULL
-  normalized <- exactt:::.normalize_exactt_control(control)
-  expect_identical(normalized$permutation_algorithm, "heap")
-  expect_true(normalized$canonical_ordering)
-})
-
 test_that("GA ordering does not adapt to sampled inference permutations", {
   set.seed(103)
   data <- data.frame(y = rnorm(60), d = rep(0:1, 30), x = rnorm(60),

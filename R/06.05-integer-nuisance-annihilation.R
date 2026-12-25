@@ -35,25 +35,7 @@
        scale = squared_norm)
 }
 
-# The supplied basis defines the nuisance span. Generated bases retain the full
-# orbit even when inference samples actions; expert bases keep their stipulated
-# span, without a group-validity claim. Integer scores share a positive scale.
-.integer_nuisance_coefficients <- function(x, y, nuisance, basis, indices) {
-  x <- as.numeric(x)
-  y <- as.numeric(y)
-  n <- length(x)
-  if (n < 1L || n > 128L || length(y) != n || nrow(nuisance) != n ||
-      nrow(basis) != n || nrow(indices) != n ||
-      as.double(ncol(nuisance)) * ncol(basis) > 1024 ||
-      any(!is.finite(c(x, y, nuisance))) ||
-      any(c(x, y, nuisance) != trunc(c(x, y, nuisance))) ||
-      max(abs(c(x, y, nuisance)), 0) > 2^48) return(NULL)
-  design <- if (ncol(nuisance)) .generate_permuted_matrix(
-    nuisance, basis, drop_dependent = FALSE
-  ) else matrix(numeric(0L), n, 0L)
-  # Duplicate original integer columns need no repeated fraction-free work.
-  if (ncol(design)) design <- t(unique(t(design)))
-  if (ncol(design) > 128L) return(NULL)
+.integer_orthogonal_projection <- function(design, x) {
   orthogonal <- list()
   for (column in seq_len(ncol(design))) {
     candidate <- design[, column]
@@ -81,6 +63,108 @@
     weights <- weights / divisor
     scale <- scale / divisor
   }
+  list(weights = weights, scale = scale, rank = length(orthogonal))
+}
+
+# An alternative integer elimination when orthogonal directions grow too large.
+# Row operations on Z'Z | Z'x use reduced integer multipliers. Free coefficients
+# may be set to zero, since every solution gives the same fitted projection.
+.integer_gram_projection <- function(design, x) {
+  k <- ncol(design)
+  limit <- 2^50
+  if (!k || nrow(design) * max(abs(design)) * max(abs(c(design, x))) > limit)
+    return(NULL)
+  gram <- crossprod(design, cbind(design, x))
+  primitive <- function(row) row / .integer_projection_gcd(row)
+  for (i in seq_len(k)) gram[i, ] <- primitive(gram[i, ])
+  pivots <- integer()
+  for (j in seq_len(k)) {
+    next_row <- length(pivots) + 1L
+    candidates <- which(seq_len(k) >= next_row & gram[, j] != 0)
+    if (!length(candidates)) next
+    if (next_row > 8L) return(NULL)
+    pivot <- candidates[which.min(abs(gram[candidates, j]))]
+    gram[c(next_row, pivot), ] <- gram[c(pivot, next_row), , drop = FALSE]
+    row <- gram[next_row, ]
+    for (i in which(seq_len(k) != next_row & gram[, j] != 0)) {
+      divisor <- .integer_projection_gcd(c(row[j], gram[i, j]))
+      a <- row[j] / divisor
+      b <- gram[i, j] / divisor
+      if (abs(a) * max(abs(gram[i, ])) + abs(b) * max(abs(row)) > limit)
+        return(NULL)
+      gram[i, ] <- primitive(a * gram[i, ] - b * row)
+    }
+    pivots <- c(pivots, j)
+  }
+  scale <- 1
+  numerator <- denominator <- numeric(length(pivots))
+  for (i in seq_along(pivots)) {
+    diagonal <- gram[i, pivots[i]]
+    rhs <- gram[i, k + 1L]
+    divisor <- .integer_projection_gcd(c(diagonal, rhs))
+    numerator[i] <- sign(diagonal) * rhs / divisor
+    denominator[i] <- abs(diagonal) / divisor
+    factor <- denominator[i] / .integer_projection_gcd(c(scale, denominator[i]))
+    if (scale * factor > limit) return(NULL)
+    scale <- scale * factor
+  }
+  multipliers <- numerator * (scale / denominator)
+  if (any(abs(multipliers) > limit) ||
+      scale * max(abs(x)) + length(pivots) * max(abs(design)) *
+          max(0, abs(multipliers)) > limit) return(NULL)
+  weights <- x * scale
+  if (length(pivots))
+    weights <- weights - as.numeric(design[, pivots, drop = FALSE] %*% multipliers)
+  divisor <- .integer_projection_gcd(c(scale, weights))
+  list(weights = weights / divisor, scale = scale / divisor, rank = length(pivots))
+}
+
+# Find the smallest power of two that lifts both vectors to integers. The same
+# 48-bit limit bounds the denominator and the resulting integer coordinates.
+.integer_input_scale <- function(values) {
+  if (all(values == trunc(values))) return(1)
+  scaled <- values * 2^48
+  if (any(scaled != trunc(scaled))) return(NULL)
+  low <- 0L
+  high <- 48L
+  while (high - low > 1L) {
+    mid <- (low + high) %/% 2L
+    scaled <- values * 2^mid
+    if (all(scaled == trunc(scaled))) high <- mid else low <- mid
+  }
+  multiplier <- 2^high
+  if (max(abs(values)) * multiplier > 2^48) return(NULL)
+  multiplier
+}
+
+# The supplied basis defines the nuisance span. Generated bases retain the full
+# orbit even when inference samples actions; expert bases keep their stipulated
+# span, without a group-validity claim. Integer scores share a positive scale.
+.integer_nuisance_coefficients <- function(x, y, nuisance, basis, indices) {
+  x <- as.numeric(x)
+  y <- as.numeric(y)
+  n <- length(x)
+  if (n < 1L || n > 128L || length(y) != n || nrow(nuisance) != n ||
+      nrow(basis) != n || nrow(indices) != n ||
+      as.double(ncol(nuisance)) * ncol(basis) > 1024 ||
+      any(!is.finite(c(x, y, nuisance))) ||
+      any(nuisance != trunc(nuisance)) ||
+      max(abs(c(x, y, nuisance)), 0) > 2^48) return(NULL)
+  input_scale <- .integer_input_scale(c(x, y))
+  if (is.null(input_scale)) return(NULL)
+  x <- x * input_scale
+  y <- y * input_scale
+  design <- if (ncol(nuisance)) .generate_permuted_matrix(
+    nuisance, basis, drop_dependent = FALSE
+  ) else matrix(numeric(0L), n, 0L)
+  # Duplicate original integer columns need no repeated fraction-free work.
+  if (ncol(design)) design <- t(unique(t(design)))
+  if (ncol(design) > 128L) return(NULL)
+  projection <- .integer_orthogonal_projection(design, x)
+  if (is.null(projection)) projection <- .integer_gram_projection(design, x)
+  if (is.null(projection)) return(NULL)
+  weights <- projection$weights
+  scale <- projection$scale
   # The additional margin certifies coefficient sums/differences used by the
   # direct engine, as well as the dot products themselves, in any reduction order.
   if (2 * n * max(abs(weights), 0) * max(abs(c(x, y)), 0) > 2^48) return(NULL)
@@ -88,19 +172,24 @@
   intercept <- scores$identity[[1L]] + scores$gaps[1L, ]
   slope <- scores$identity[[2L]] + scores$gaps[2L, ]
   score_divisor <- .integer_projection_gcd(c(intercept, slope))
+  # Each score is a product of a weight and a data value. Restore one
+  # factor of input_scale for each, but only one for the projected residual.
+  scores$scale <- scale * input_scale^2
   list(b = intercept / score_divisor, m = slope / score_divisor,
-       scale = scale / score_divisor, weights = weights,
-       projection_scale = scale, nuisance_rank = length(orthogonal), direct_scores = scores)
+       scale = scores$scale / score_divisor, weights = weights,
+       projection_scale = scale * input_scale, nuisance_rank = projection$rank,
+       direct_scores = scores)
 }
 
-# Keep supplied annihilators and studentized statistics outside this arithmetic
-# certificate. Custom bases certify only the stipulated projection, not a group.
+# A positive common pivotal scale cancels from every comparison. Otherwise
+# this numerator certificate applies only to unstudentized inference. Custom bases certify only the stipulated projection, not a group.
 .resolve_integer_nuisance_coefficients <- function(y, x, nuisance, basis,
                                                   indices, annihilated,
                                                   studentize, control,
                                                   automatic_projection = FALSE,
-                                                  nuisance_rank = NULL) {
-  if (!isTRUE(automatic_projection) || studentize ||
+                                                  nuisance_rank = NULL,
+                                                  common_pivotal_scale = FALSE) {
+  if (!isTRUE(automatic_projection) || (studentize && !common_pivotal_scale) ||
       !is.null(control$x1_annihilated) || ncol(x) != 1L) return(NULL)
   certificate <- .integer_nuisance_coefficients(x, y, nuisance, basis, indices)
   if (is.null(certificate)) return(NULL)

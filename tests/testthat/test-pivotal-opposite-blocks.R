@@ -75,3 +75,89 @@ test_that("pivotal complement checks require exact sums and a justified projecti
   fit <- .fit_pivotal_complement(data)
   expect_null(fit$results$x$statistic$comparison$opposite_columns)
 })
+
+test_that("paired nuisance projection preserves the sign of a small nonzero OLS numerator", {
+  d <- .pivotal_complement_data()
+  # The exact rational numerator/denominator from the input dyadics rounds here.
+  expected <- -0x1.856b9fdde8acfp-59
+  for (s in c(1, -1)) for (pivotal in c(FALSE, TRUE)) {
+    dat <- transform(d, y = s * y)
+    for (tol in c(0, 100 * .Machine$double.eps)) for (backend in c("R", "Rcpp")) {
+      f <- exactt(y ~ x + z, dat, parameter = "x", n_blocks = 2L, optimization = "none",
+                  studentize = pivotal, alternative = "greater",
+                  control = exactt_control(canonical_ordering = FALSE,
+                    backend = backend, comparison_tolerance = tol))
+      expect_identical(f$results$x$p_value, if (s == 1) 1 else .5)
+      expect_identical(unname(f$results$x$statistic$comparison$identity[[1L]]), s * expected)
+    }
+  }
+  idx <- cbind(seq_len(12L), c(7:12, 1:6))
+  # A near complement, an incomplete basis or a dropped odd nuisance direction
+  # does not establish the paired projection formula.
+  d$x[1L] <- 2^-20
+  expect_null(exactt:::.paired_ols_identity(d$x, d$y, cbind(1,d$z), idx, 3L, 0))
+  d$x[1L] <- 0
+  expect_null(exactt:::.paired_ols_identity(d$x, d$y, cbind(1,d$z), idx[, 1L, drop=FALSE], 3L, 0))
+  expect_null(exactt:::.paired_ols_identity(d$x, d$y, cbind(1,d$z), idx, 2L, 0))
+})
+
+test_that("fixed and reflected outcomes certify equal pivotal variances", {
+  d <- data.frame(x = c(0,1,2,3, 2^-32,1,2,3), y = rep(c(1,4,-2,3), 2L))
+  fitted <- function(d) exactt(y ~ x, d, parameter = "x", n_blocks = 2L,
+    optimization = "none", alternative = "less",
+    control = exactt_control(canonical_ordering = FALSE, comparison_tolerance = 0))$results$x
+  out <- fitted(d)
+  expect_identical(out$statistic$comparison$denominator_delta[1L,2L], 0)
+  expect_equal(exactt:::.evaluate_pvalue_curve(out$pvalue_curve, c(-1,0,1)), c(1,1,.5))
+  d$y[5:8] <- 8 - d$y[1:4]
+  expect_identical(fitted(d)$statistic$comparison$denominator_delta[1L,2L], 0)
+  d$y[5L] <- d$y[5L] + 2^-25
+  expect_false(fitted(d)$statistic$comparison$denominator_delta[1L,2L] == 0)
+})
+
+test_that("shared pivotal scale preserves the exact side of a paired integer crossing", {
+  data <- data.frame(x = rep(0:1, each = 6L), z = c(-2,1,3,-3,2,5,3,-1,2,4,-2,3),
+    y = c(1,-3,5,7,-2,3,6,-7,0,4,9,8))
+  # The signed numerators are +/- (334 - 195*beta)/66. The middle
+  # binary64 is still below the exact rational root, the third is above.
+  beta <- c(0x1.b67b67b67b67ap+0, 0x1.b67b67b67b67bp+0, 0x1.b67b67b67b67cp+0)
+  for (scale in c(1, 1/8)) for (tolerance in c(0, 100*.Machine$double.eps)) {
+    d <- transform(data, x = x*scale, y = y*scale)
+    for (tail in c("greater", "less", "two_sided")) {
+      fit <- .fit_pivotal_complement(d, alternative = tail, comparison_tolerance = tolerance)
+      result <- fit$results$x
+      expected <- switch(tail, greater = c(.5,.5,1), less = c(1,1,.5), two_sided = rep(1,3))
+      expect_equal(exactt:::.evaluate_pvalue_curve(result$pvalue_curve,beta), expected, tolerance = 0)
+      expect_true(result$statistic$comparison$diagnostics$paired_common_scale)
+      expect_equal(result$statistic$b[1L] * result$statistic$sigma[1L], 167/33*scale^2)
+    }
+  }
+  data$x[1L] <- -1
+  fit <- .fit_pivotal_complement(data, alternative = "greater")
+  expect_null(fit$results$x$statistic$integer_numerator)
+})
+
+test_that("paired exact-numerator curves distinguish adjacent doubles and exact equality", {
+  original <- .pivotal_complement_data()
+  # These consecutive binary64s bracket the crossing of the unrounded pair.
+  grid <- c(-0x1.49966b0ce2994p-60, -0x1.49966b0ce2993p-60)
+  for (units in c(1, 1/8)) for (pivotal in c(FALSE, TRUE)) {
+    d <- transform(original, x = units*x, y = units*y)
+    for (tolerance in c(0, 100*.Machine$double.eps, .625)) for (tail in c("greater", "less", "two_sided")) {
+      fit <- exactt(y ~ x + z, d, parameter = "x", n_blocks = 2L, optimization = "none",
+        studentize = pivotal, alternative = tail, control = exactt_control(
+          canonical_ordering = FALSE, comparison_tolerance = tolerance))
+      result <- fit$results$x
+      expected <- switch(tail, greater = c(.5,1), less = c(1,.5), two_sided = c(1,1))
+      expect_identical(exactt:::.evaluate_pvalue_curve(result$pvalue_curve, grid), expected)
+      expect_identical(exactt:::.evaluate_direct_pvalue(result$statistic$comparison, grid, tail), expected)
+      expect_identical(result$statistic$comparison$paired_boundary, list(floor = grid[1L], exact = FALSE))
+    }
+  }
+  original$y <- rep(original$y[1:6], 2L)
+  for (tail in c("greater", "less")) {
+    result <- .fit_pivotal_complement(original, alternative = tail)$results$x
+    expect_identical(result$statistic$comparison$paired_boundary, list(floor = 0, exact = TRUE))
+    expect_identical(exactt:::.evaluate_pvalue_curve(result$pvalue_curve, 0), 1)
+  }
+})

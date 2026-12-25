@@ -134,7 +134,7 @@ test_that("pivotal treatment ties use every ordered block of the generated desig
   }
   reordered <- fit(data, canonical_ordering = TRUE)
   expect_lt(min(reordered$results$x$pvalue_curve$pvals), 1)
-  optimized <- fit(data, optimization = "basic", optimization_params = list(monitor = FALSE))
+  optimized <- fit(data, optimization = "basic")
   expect_lt(min(optimized$results$x$pvalue_curve$pvals), 1)
   # A custom basis with only the identity leaves out other nuisance columns.
   supplied <- fit(data, basis_indices = matrix(1:20),

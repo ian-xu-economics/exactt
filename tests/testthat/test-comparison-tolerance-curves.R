@@ -1,3 +1,33 @@
+test_that("one-sided annihilate_x1 curves exclude a false quartic tie", {
+  x <- c(0, 2, 0, 0, 3, 3)
+  y <- c(-3, 3, -2, 1, 2, 0)
+  # Exact enumeration of the six block orders gives four inclusions at
+  # these three adjacent doubles and five at beta = 1.
+  beta <- c(0x1.fffffffffff89p-1, 0x1.fffffffffff8ap-1, 0x1.fffffffffff8bp-1, 1)
+  for (direction in c(1, -1)) {
+    fit <- exactt(y ~ x, data.frame(x, y = direction * y), parameter = "x", n_blocks = 3,
+      studentize = TRUE, optimization = "none", alternative = if (direction == 1) "greater" else "less",
+      control = exactt_control(denominator = "annihilate_x1", canonical_ordering = FALSE))
+    curve <- fit$results$x$pvalue_curve
+    expect_equal(exactt:::.evaluate_pvalue_curve(curve, direction * beta), c(4, 4, 4, 5) / 6,
+                 tolerance = 0)
+    nearby <- abs(curve$beta0.start - direction) < 1e-12
+    expect_false(any(nearby & curve$beta0.start == curve$beta0.end))
+  }
+})
+
+test_that("one-sided annihilate_x1 curves retain a repeated-root tie", {
+  # With positive scores and tolerance 1/2, the upper-tail comparison
+  # is 1/sqrt(1 + beta^2) >= 1. Only beta = 0 qualifies.
+  for (direction in c(1, -1)) {
+    stat <- direct_rational_fixture(data.frame(b = direction * c(2, 1), m = c(0, 0)),
+      cbind(c(1, 0, 0), c(1, 0, 1)), comparison_tolerance = .5)
+    stat$comparison$denominator_rule <- "annihilate_x1"
+    curve <- exactt:::.build_pvalue_curve(stat, if (direction == 1) "greater" else "less")
+    expect_equal(exactt:::.evaluate_pvalue_curve(curve, c(-1, 0, 1)), c(.5, 1, .5))
+  }
+})
+
 test_that("relative tolerance shifts rational tangencies with inclusive boundaries", {
   for (sign in c(-1, 1)) {
     statistic <- direct_rational_fixture(

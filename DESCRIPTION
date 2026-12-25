@@ -1,13 +1,13 @@
 Package: exactt
 Type: Package
 Title: Randomization-Based Inference for Linear Regression
-Version: 0.2.0.9000
-Date: 2026-11-30
+Version: 0.2.0.9001
+Date: 2026-12-25
 Authors@R: c(
-    person("Ian", "Xu", email = "ianxu.econ@gmail.com", role = c("aut", "cre", "cph")),
+    person("Ian", "Xu", email = "ianxu.econ@gmail.com", role = c("aut", "cre")),
     person("Guillaume", "Pouliot", email = "guillaume.pouliot@gmail.com", role = "aut")
     )
-Author: Ian Xu [aut, cre, cph],
+Author: Ian Xu [aut, cre],
     Guillaume Pouliot [aut]
 Maintainer: Ian Xu <ianxu.econ@gmail.com>
 Description: Computes randomization-based tests and marginal confidence sets

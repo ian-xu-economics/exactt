@@ -332,6 +332,27 @@ test_that("block_config canonical ordering groups strata without optimization", 
   expect_identical(as.character(global$model_frame$school), c("a", "a", "b", "b"))
 })
 
+test_that("stratified IV sorting removes shared columns after separating strata", {
+  data <- expand.grid(z = 1:0, x = 0:1, w = 0:1, site = 2:1, grade = 2:1)
+  # Repeat opposite corners to create complete ties and keep binary counts equal.
+  data <- data[c(1L, nrow(data), seq_len(nrow(data))), ]
+  model <- list(
+    is_iv = TRUE, model_frame = data,
+    X = with(data, cbind(x, site, grade, w)),
+    Z = with(data, cbind(grade, alias = w, z, site_copy = site, neg = -x))
+  )
+  frame <- exactt:::.make_global_stratified_canonical_sort_frame(
+    model, c("site", "grade")
+  )
+
+  # Only alias duplicates a remaining regressor. z has the same marginal
+  # as w but breaks ties, and site has already left the regressor matrix.
+  expected <- with(data, cbind(site, grade, x, w, z, site, -x))
+  expect_identical(unname(as.matrix(frame)), unname(expected))
+  expect_identical(exactt:::.canonical_row_order_by_sort_frame(frame),
+                   with(data, order(site, grade, x, w, z)))
+})
+
 test_that("block_config canonical ordering uses named-list stratum-column union", {
   data <- data.frame(
     y = seq_len(8L),
@@ -960,6 +981,69 @@ test_that("global setup constructs instrument matrix for IV formulas", {
   expect_identical(global$global_summary$n_instruments, 3L)
   expect_true(global$global_summary$is_iv)
   expect_identical(global$endogenous, "d")
+})
+
+test_that("IV ordering removes only observation-by-observation copies of regressors", {
+  X <- cbind(d = c(0, 1, 0, 1, 0, 1), x = 1:6, w = c(1, 0, 2, 0, 3, 0))
+  Z <- cbind(d = rev(X[, "d"]), alias = X[, "x"], w = X[, "w"], z = c(1, 3, 1, 3, 1, 0))
+  Z[1, "w"] <- 1 + .Machine$double.eps
+
+  # d has the same marginal distribution and w differs by just one ULP.
+  # Only the renamed x is redundant. Keep the other instruments in Z order.
+  expect_identical(exactt:::.iv_sort_design(X, Z),
+                   cbind(X, Z[, c("d", "w", "z")]))
+})
+
+test_that("IV columns with equal sums and matching probes still require exact equality", {
+  # For 61 rows the probes are 1, 5, ..., 61. Swap values between probes
+  # so all three columns have the same sum and agree at every probe.
+  a <- rep(0:1, c(30L, 31L))
+  b <- other <- a
+  b[c(2L, 34L)] <- c(1, 0)
+  other[c(3L, 35L)] <- c(1, 0)
+  X <- cbind(a, b)
+  Z <- cbind(other, renamed = b, reversed = rev(a))
+
+  expect_identical(exactt:::.iv_shared_columns(X, Z), c(FALSE, TRUE, FALSE))
+  expect_identical(exactt:::.iv_sort_design(X, Z), cbind(X, Z[, c(1L, 3L)]))
+  expect_identical(exactt:::.iv_sort_design(X, Z[, 2L, drop = FALSE]), X)
+  expect_identical(exactt:::.iv_sort_design(X, Z[, 0L, drop = FALSE]), X)
+  expect_identical(exactt:::.iv_sort_design(X[, 0L, drop = FALSE], Z), Z)
+})
+
+test_that("both IV ordering paths remove shared columns before binding", {
+  # Record the actual inputs to cbind without relying on allocator sizes.
+  bound <- list()
+  build <- exactt:::.iv_sort_design
+  environment(build) <- new.env(parent = environment(build))
+  environment(build)$cbind <- function(X, Z) {
+    bound[[length(bound) + 1L]] <<- colnames(Z)
+    base::cbind(X, Z)
+  }
+  local_mocked_bindings(.iv_sort_design = build, .package = "exactt")
+
+  model <- exactt:::.construct_global_model_matrices(
+    mpg ~ wt + hp + am | drat + hp + qsec + am, mtcars
+  )
+  set.seed(433)
+  before <- .Random.seed
+  plain <- exactt:::.make_global_ordering(model, NULL, TRUE)
+  stratified <- exactt:::.make_global_ordering(model, data.frame(am = 0:1, n_blocks = 3L), TRUE)
+  expect_identical(bound, list(c("drat", "qsec"), c("drat", "qsec")))
+  expect_identical(plain$parameter_seed_ranks, stratified$parameter_seed_ranks)
+  expect_identical(.Random.seed, before)
+})
+
+test_that("transformed exogenous regressors can determine canonical row order", {
+  model <- exactt:::.construct_global_model_matrices(mpg ~ wt + hp | drat + I(-hp), mtcars)
+  expect_identical(colnames(model$Z_excluded), "drat")
+  design <- exactt:::.iv_sort_design(model$X, model$Z)
+  expect_identical(colnames(design), c("(Intercept)", "wt", "hp", "drat", "I(-hp)"))
+
+  # The smallest value of -hp precedes every other column minimum.
+  ordering <- exactt:::.make_global_ordering(model, NULL, TRUE)
+  expect_identical(ordering$canonical_ordering$row_order,
+                   with(mtcars, order(-hp, wt, drat)))
 })
 
 test_that("global setup rejects underidentified IV formulas", {

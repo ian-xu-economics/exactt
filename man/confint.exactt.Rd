@@ -19,23 +19,26 @@ coefficients.}
 \value{
 A named list of data frames with \code{lower_bound} and \code{upper_bound}
 columns. Each row is one connected
-component. A zero-row data frame denotes an empty set. Unlike a matrix of
-outer bounds, this representation preserves gaps and isolated points.
+component. A zero-row data frame denotes an empty set. Randomized fits
+include logical \code{lower_closed} and \code{upper_closed} columns specifying
+whether the corresponding endpoints belong to the set.
 }
 \description{
 Inverts the stored p-value curves without rerunning permutations or ordering
 optimization. Confidence sets may be empty, disconnected, or unbounded.
 }
 \details{
-The accepted null values satisfy \code{p(beta0) > alpha}. Requesting
+For the default test, accepted null values satisfy \code{p(beta0) > alpha}.
+Randomized fits reuse their single uniform draw at every level. The
+confidence set contains a null value when the draw exceeds the
+\code{\link[=conditional_rejection_probability]{conditional_rejection_probability()}} for that value and level. Requesting
 the fitted confidence level reuses the original \code{alpha}. For a different
 level given to at most 15 decimal places, the package takes the decimal
 complement before converting the cutoff to an R number. For example,
 \code{level = 0.90} uses the same cutoff as \code{alpha = 0.10}. Other levels
 use floating-point subtraction. Certified integer comparisons use the
 stored rank fractions. Reported bounds are numerical approximations
-when boundaries cannot be represented exactly. The p-value curve
-determines whether each finite endpoint is included under the same cutoff.
+when boundaries cannot be represented exactly.
 Coverage is marginal for each coefficient, not simultaneous across all
 selected coefficients. Validity requires the exchangeability assumptions
 for the chosen permutation action and a valid ordering rule.

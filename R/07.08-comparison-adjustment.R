@@ -8,18 +8,6 @@
   if (is.null(tolerance)) tolerance <- 0
   adjusted <- list(alternative = alternative, tolerance = tolerance,
                    retained = 1 - tolerance)
-  if (identical(comparison$version, 2L)) {
-    adjusted$representation <- "pivotal_affine"
-    if (!isTRUE(comparison$diagnostics$block_certificate)) {
-      adjusted$coefficients <- .pivotal_comparison_lines(comparison, alternative)
-    }
-    adjusted$always_count <- c(1L, comparison$tied_columns,
-      if (alternative == "two_sided") comparison$opposite_columns)
-    if (isTRUE(comparison$diagnostics$block_certificate)) {
-      adjusted$always_count <- seq_len(ncol(comparison$minus))
-    }
-    return(adjusted)
-  }
   certificate <- statistic[["integer_numerator"]]
   if (is.null(certificate)) certificate <- comparison[["integer_numerator"]]
   if (!is.null(certificate)) {
@@ -30,6 +18,23 @@
                    comparison_tolerance = tolerance)
     # Rounded display only: the certified sweep consumes the exact operands.
     adjusted$display_coefficients <- .tolerance_affine_batch(affine, alternative)
+    return(adjusted)
+  }
+  if (!is.null(comparison$paired_boundary)) {
+    adjusted$representation <- "certified_paired"
+    adjusted$boundary <- comparison$paired_boundary
+    return(adjusted)
+  }
+  if (identical(comparison$version, 2L)) {
+    adjusted$representation <- "pivotal_affine"
+    if (!isTRUE(comparison$diagnostics$block_certificate)) {
+      adjusted$coefficients <- .pivotal_comparison_lines(comparison, alternative)
+    }
+    adjusted$always_count <- c(1L, comparison$tied_columns,
+      if (alternative == "two_sided") comparison$opposite_columns)
+    if (isTRUE(comparison$diagnostics$block_certificate)) {
+      adjusted$always_count <- seq_len(ncol(comparison$minus))
+    }
     return(adjusted)
   }
   if (identical(statistic$type, "quadratic")) {

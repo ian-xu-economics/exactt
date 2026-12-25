@@ -12,9 +12,7 @@
 #' @param studentize Logical flag for studentization.
 #' @param optimization Requested ordering method.
 #' @param control Control object from `exactt_control()`.
-#' @param parallel Parameter-level parallel setting.
-#' @param formula_missing,data_missing,parameter_missing
-#'   Missing-argument flags captured by the caller.
+#' @param formula_missing Whether the caller omitted the formula.
 #'
 #' @return A normalized list of inputs used by `exactt()`.
 #'
@@ -39,10 +37,7 @@
     studentize,
     optimization,
     control,
-    parallel = FALSE,
-    formula_missing = FALSE,
-    data_missing = FALSE,
-    parameter_missing = FALSE
+    formula_missing = FALSE
 ) {
   if (formula_missing) {
     .abort("`formula` must be supplied.", call. = FALSE)
@@ -51,15 +46,11 @@
     .abort("`formula` must be a formula.", call. = FALSE)
   }
 
-  if (data_missing || is.null(data)) {
-    data <- NULL
-  } else if (!is.data.frame(data)) {
+  if (!is.null(data) && !is.data.frame(data)) {
     .abort("`data` must be a data.frame.", call. = FALSE)
   }
 
-  if (parameter_missing || is.null(parameter)) {
-    parameter <- NULL
-  } else {
+  if (!is.null(parameter)) {
     if (!is.character(parameter) || length(parameter) < 1L || anyNA(parameter)) {
       .abort(
         "`parameter` must be NULL or a non-empty character vector.",
@@ -86,7 +77,8 @@
   if (!inherits(control, "exactt_control")) {
     .abort("`control` must be created with `exactt_control()`.", call. = FALSE)
   }
-  control <- .normalize_exactt_control(control)
+  control <- .resolve_randomized_test_options(control)
+  .check_index_pair(control$permutation_indices, control$basis_indices)
   .validate_stratum_count_controls(block_config, control)
   permutation_group <- match.arg(
     permutation_group,
@@ -95,16 +87,6 @@
       "cyclic"
     )
   )
-  has_precomputed_indices <- !is.null(control$permutation_indices)
-  if (.block_config_uses_abstract_strata(block_config) &&
-      permutation_group != "non_overlapping" &&
-      !has_precomputed_indices) {
-    .abort(
-      "Abstract `block_config` strata can currently only be used with ",
-      "`permutation_group = \"non_overlapping\"`.",
-      call. = FALSE
-    )
-  }
   if (!is.null(stratum_coupling)) {
     stratum_coupling <- match.arg(stratum_coupling, c("synchronized", "unsynchronized"))
   }
@@ -125,6 +107,15 @@
     )
   }
 
+  # Warn once per fit, before distributing the control to coefficient workers.
+  if (optimization == "basic" && length(control$optimization_params)) {
+    .warn(paste(
+      "`optimization_params` is ignored when `optimization = \"basic\"`.",
+      "Use `optimization = \"advanced\"` to customize the genetic algorithm."
+    ))
+    control$optimization_params <- NULL
+  }
+
   list(
     formula = formula,
     data = data,
@@ -138,7 +129,6 @@
     n_perms = control$n_perms,
     studentize = studentize,
     optimization = optimization,
-    parallel = .validate_exactt_parameter_parallel(parallel),
     control = control
   )
 }
@@ -175,6 +165,7 @@
 #' @param n_perms Requested number of permutations.
 #' @param denominator Denominator rule.
 #' @param permutation_algorithm Permutation-enumeration algorithm.
+#' @param parallel Parameter-level parallel setting.
 #' @param parallel_type Cluster type for package-created workers.
 #' @param optimization_params Optional genetic-algorithm settings.
 #' @param ordering_constant_weight Weight on the fixed-remainder ordering
@@ -191,6 +182,8 @@
 #'   retain the row-permuted model-frame data.
 #' @param return_canonical_ordering Logical flag controlling whether fitted
 #'   results retain row-order mappings through canonical and GA ordering.
+#' @param randomized Logical flag enabling randomized inference.
+#' @param randomization_seed Optional integer seed for the fit-wide uniform draw.
 #'
 #' @return A normalized list used to build an `"exactt_control"` object.
 #'
@@ -203,6 +196,7 @@
     n_perms,
     denominator,
     permutation_algorithm,
+    parallel,
     parallel_type,
     optimization_params,
     ordering_constant_weight,
@@ -216,7 +210,9 @@
     return_canonical_ordering,
     backend = c("auto", "R", "Rcpp"),
     comparison_tolerance = NULL,
-    max_batch_cells
+    max_batch_cells,
+    randomized = FALSE,
+    randomization_seed = NULL
 ) {
   .check_scalar_integer(max_batch_cells, "max_batch_cells", lower = 1L)
   if (!is.null(n_perms)) {
@@ -274,13 +270,6 @@
     lower_inclusive = FALSE
   )
 
-  if (xor(is.null(permutation_indices), is.null(basis_indices))) {
-    .abort(
-      "`permutation_indices` and `basis_indices` must either both be supplied or both be NULL.",
-      call. = FALSE
-    )
-  }
-
   .validate_precomputed_index_matrices(
     permutation_indices = permutation_indices,
     basis_indices = basis_indices
@@ -296,10 +285,10 @@
     )
   }
 
-  comparison_tolerance <- .resolve_comparison_tolerance(comparison_tolerance)
-
-  list(
+  control <- list(
     n_perms = n_perms,
+    randomized = randomized,
+    randomization_seed = randomization_seed,
     comparison_tolerance = comparison_tolerance,
     backend = match.arg(backend, c("auto", "R", "Rcpp")),
     denominator = match.arg(
@@ -310,6 +299,7 @@
       permutation_algorithm,
       c("auto", "RcppAlgos", "heap")
     ),
+    parallel = .validate_exactt_parameter_parallel(parallel),
     parallel_type = match.arg(
       parallel_type,
       c("auto", "PSOCK", "FORK")
@@ -326,12 +316,45 @@
     return_permuted_data = return_permuted_data,
     return_canonical_ordering = return_canonical_ordering
   )
+  .resolve_randomized_test_options(control)
+}
+
+# Resolve these together since the default comparison rule depends on the test.
+.resolve_randomized_test_options <- function(control) {
+  if (!("randomized" %in% names(control))) control$randomized <- FALSE
+  .check_logical_scalar(control$randomized, "randomized")
+  if (!is.null(control$randomization_seed)) {
+    .check_scalar_integer(control$randomization_seed, "randomization_seed",
+                          lower = -.Machine$integer.max)
+    control$randomization_seed <- as.integer(control$randomization_seed)
+  }
+  if (control$randomized && is.null(control$comparison_tolerance)) {
+    control$comparison_tolerance <- 0
+  }
+  control$comparison_tolerance <- .resolve_comparison_tolerance(control$comparison_tolerance)
+  if (control$randomized && control$comparison_tolerance > 0) {
+    .abort("Randomized inference requires `comparison_tolerance = 0` so that ",
+           "only equal computed statistics are counted as ties.", call. = FALSE)
+  }
+  control
+}
+
+# Also check saved or edited controls at fit time without rescanning matrices.
+.check_index_pair <- function(permutation_indices, basis_indices) {
+  if (xor(is.null(permutation_indices), is.null(basis_indices))) {
+    .abort(
+      "`permutation_indices` and `basis_indices` must either both be supplied or both be NULL.",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
 }
 
 # Validate user-supplied permutation and basis indices before computation.
 .validate_precomputed_index_matrices <- function(permutation_indices,
                                                 basis_indices) {
-  if (is.null(permutation_indices) && is.null(basis_indices)) {
+  .check_index_pair(permutation_indices, basis_indices)
+  if (is.null(permutation_indices)) {
     return(invisible(TRUE))
   }
 
@@ -522,29 +545,6 @@
   }
 
   invisible(TRUE)
-}
-
-# Detect the reserved positional-stratum block configuration.
-.block_config_uses_abstract_strata <- function(block_config) {
-  if (is.null(block_config)) {
-    return(FALSE)
-  }
-
-  config_list <- if (is.data.frame(block_config)) {
-    list(block_config)
-  } else if (is.list(block_config)) {
-    block_config
-  } else {
-    return(FALSE)
-  }
-
-  any(vapply(
-    config_list,
-    function(config) {
-      is.data.frame(config) && "n_observations" %in% names(config)
-    },
-    logical(1L)
-  ))
 }
 
 # Convert vectors to numeric matrices and enforce finite values.

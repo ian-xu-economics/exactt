@@ -16,7 +16,6 @@
   }
   integer_scores <- integer_numerator$direct_scores
   if (!is.null(integer_scores)) {
-    integer_scores$scale <- integer_numerator$projection_scale
     integer_numerator$direct_scores <- NULL
   }
   statistic <- .compute_direct_statistic_engine(
@@ -25,9 +24,22 @@
     studentize = studentize, denominator = denominator, control = control,
     context = comparison_context, integer_scores = integer_scores, alternative = alternative
   )
+  if (isTRUE(statistic$comparison$diagnostics$paired_common_scale)) {
+    integer_numerator <- .resolve_integer_nuisance_coefficients(
+      y, X1, X2, basis_indices, permutation_indices, x1_annihilated,
+      studentize, control, comparison_context$automatic_nuisance_projection,
+      comparison_context$numerical_nuisance_rank, common_pivotal_scale = TRUE)
+    if (!is.null(integer_numerator)) {
+      integer_numerator$direct_scores <- NULL
+      cutoff <- .certified_affine_cutoff(integer_numerator$b, integer_numerator$m,
+        statistic$comparison$comparison_tolerance, alternative)
+      if (is.na(cutoff)) integer_numerator <- NULL
+    }
+  }
   if (!is.null(integer_numerator)) {
     integer_numerator$b[zero_intercepts] <- 0
     statistic$integer_numerator <- integer_numerator
+    statistic$comparison$paired_boundary <- NULL
     statistic$comparison$integer_numerator <- integer_numerator
     statistic$comparison$diagnostics$integer_nuisance_projection <- TRUE
   }
@@ -64,14 +76,31 @@
     x, y, v, nuisance, permutation_indices, context, studentize, pivotal,
     integer_scores, two_sided
   )
+  if ((pivotal || !studentize) && is.null(integer_scores) &&
+      isTRUE(context$automatic_nuisance_projection) && isTRUE(context$generated_group) &&
+      !any(context$zero_intercepts) && !isTRUE(context$x1_in_nuisance_span)) {
+    paired <- .paired_ols_identity(x, y, nuisance, basis, context$numerical_nuisance_rank,
+                                  moments$identity[[1L]], with_boundary = TRUE)
+    if (!is.null(paired)) {
+      identity <- paired$identity
+      if (ncol(permutation_indices) == 2L && all(permutation_indices == basis)) {
+        moments$paired_boundary <- paired$boundary
+      }
+      moved <- which(basis[, 2L] != seq_along(x))[1L]
+      swapped <- permutation_indices[moved, ] != moved
+      moments$identity <- identity
+      moments$gaps[1:2, ] <- outer(identity, -2 * swapped)
+      if (nrow(moments$gaps) == 4L) moments$gaps[3:4, ] <- outer(identity, 2 * !swapped)
+    }
+  }
   studentization <- .compute_ols_studentization(
     y, x, nuisance, v, basis, permutation_indices, context, studentize,
     denominator, pivotal, moments, control$max_batch_cells
   )
   if (pivotal) {
-    return(.assemble_ols_pivotal_comparison(
-      moments, studentization$scales, context, tolerance, two_sided
-    ))
+    statistic <- .assemble_ols_pivotal_comparison(moments, studentization$scales, context, tolerance, two_sided)
+    if (isTRUE(studentization$scales$paired_common)) statistic$comparison$paired_boundary <- moments$paired_boundary
+    return(statistic)
   }
   coefficients <- moments
   gaps <- coefficients$gaps
@@ -135,6 +164,7 @@
         isTRUE(context$integer_centering_eligible)) {
       .audit_integer_keep_x1_zero(comparison, x, y, permutation_indices)
     } else "unsupported"
+  if (!studentize) comparison$paired_boundary <- moments$paired_boundary
   statistic[["comparison"]] <- comparison
   statistic
 }
@@ -167,6 +197,8 @@
   comparison$diagnostics <- list(block_certificate = all_tied,
                                  nuisance_rank = context$nuisance_rank,
                                  nuisance_columns = context$nuisance_columns)
+
+  if (isTRUE(scales$paired_common)) comparison$diagnostics$paired_common_scale <- TRUE
 
   # The reporting coefficients describe T_g itself.
   list(type = "line", b = (identity[[1L]] + gaps[1L, ]) / sigma,

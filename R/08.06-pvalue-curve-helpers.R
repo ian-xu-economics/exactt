@@ -157,9 +157,35 @@
   pvalue_curve
 }
 
-# One event aggregation path for vectorized affine and general pair engines.
-.tolerance_events_curve <- function(initial, events, count) {
-  if (is.null(events) || !nrow(events)) return(.make_pvalue_curve(numeric(0L), initial, count))
+# Alternate open intervals and individual boundary points. A crossing can
+# change the strict rank without changing the inclusive p-value at all.
+.randomization_counts <- function(roots, greater, equal, point_greater, point_equal) {
+  limits <- c(-Inf, rep(roots, each = 2L), Inf)
+  intervals <- seq.int(1L, length(limits) - 1L, by = 2L)
+  n_greater <- n_equal <- numeric(length(limits) - 1L)
+  n_greater[intervals] <- greater
+  n_greater[-intervals] <- point_greater
+  n_equal[intervals] <- equal
+  n_equal[-intervals] <- point_equal
+  if (any(n_greater < 0 | n_equal < 1)) {
+    .abort("Invalid permutation ranks for the randomized test.", call. = FALSE)
+  }
+  data.frame(beta0.start = limits[-length(limits)], beta0.end = limits[-1L],
+             n_greater = n_greater, n_equal = n_equal)
+}
+
+# With zero comparison tolerance each event is one equality for one
+# permutation at a root. Permanent ties include the identity permutation.
+.tolerance_events_curve <- function(initial, events, count, permanent_ties = NULL) {
+  if (is.null(events) || !nrow(events)) {
+    curve <- .make_pvalue_curve(numeric(), initial, count)
+    if (!is.null(permanent_ties)) {
+      attr(curve, "randomization_action_count") <- count
+      attr(curve, "randomization_counts") <- .randomization_counts(
+        numeric(), initial - permanent_ties, permanent_ties, numeric(), numeric())
+    }
+    return(curve)
+  }
   roots <- sort(unique(events$root))
   groups <- match(events$root, roots)
   changes <- rowsum(events$delta, groups, reorder = FALSE)
@@ -176,7 +202,15 @@
                                    pvals = point_counts[spikes] / count))
     curve <- curve[order(curve$beta0.start, curve$beta0.end), , drop = FALSE]
   }
-  .check_pvalue_curve(curve)
+  curve <- .check_pvalue_curve(curve)
+  if (!is.null(permanent_ties)) {
+    point_equal <- permanent_ties + tabulate(groups, nbins = length(roots))
+    attr(curve, "randomization_action_count") <- count
+    attr(curve, "randomization_counts") <- .randomization_counts(
+      roots, counts - permanent_ties, permanent_ties,
+      point_counts - point_equal, point_equal)
+  }
+  curve
 }
 
 # Read the squared-denominator polynomial from a current or previously saved fit.

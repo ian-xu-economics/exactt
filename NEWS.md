@@ -1,8 +1,81 @@
-# exactt 0.2.0.9000 (development)
+# exactt 0.2.0.9001 (development)
+
+* `exactt_control(randomized = TRUE)` enables randomized tests and
+  confidence sets. Each fit uses one uniform draw across all tested
+  coefficients and null values. Set `randomization_seed` to reproduce
+  just that draw. Randomized fits use zero comparison tolerance and
+  return conditional rejection probability curves. Evaluate them with
+  `conditional_rejection_probability()` at any finite null values.
+  The default test remains conservative.
+
+* `exactt()` now draws parameter-specific seeds for every fit, including
+  the default `parallel = FALSE`. With the same initial RNG state, changing
+  workers, the subset or order of coefficients tested, term or row order,
+  or variable names leaves seed assignments unchanged. Regressors with
+  identical sorted values share a seed. Previously seeded samples can
+  change. Seed generation advances the caller's RNG state even when
+  `exactt()` enumerates all permutations.
+
+* Ordering optimization now supports precomputed matrices. Supply
+  `permutation_indices` and `basis_indices` together in `exactt_control()`.
+  Ordering averages over the supplied permutation columns and uses the
+  supplied nuisance basis. When both are `NULL`, ordering averages over
+  the full generated group regardless of inference sampling.
+
+* In `exactt()`, arguments 7 through 11 are now `block_config`,
+  `permutation_group`, `stratum_coupling`, `studentize`, and `optimization`.
+  Update positional calls to use this order or pass these arguments by name.
+  Named calls and all defaults are unchanged.
+
+* `exactt()` now warns once when an explicit `n_blocks` conflicts with
+  the block counts used from `block_config`. The configured counts still apply.
+
+* Seeded ordering searches now restore the RNG state they found on entry,
+  keeping their random draws separate from permutation sampling.
+
+* Removed the `permutation_method` alias from `exactt_control()`. Use
+  `permutation_algorithm` instead. Arguments from `backend` onward move one
+  position earlier.
+
+* `exactt()` no longer fills in missing options in saved controls. Recreate
+  controls from earlier development versions with `exactt_control()`.
+
+* `optimization = "basic"` now uses fixed genetic algorithm settings and
+  ignores a nonempty `optimization_params` list with one warning per fit.
+  Use `optimization = "advanced"` to override the search defaults.
+  Set `maxiter = 10` and `monitor = FALSE` in that list to keep the basic
+  generation limit and quiet progress display while customizing other settings.
+
+* `ordering_constant_weight` again supports values from zero to one with
+  both basic and advanced ordering. The default keeps the full-group gap
+  on moving rows. Positive weights add a fixed-position score computed
+  after full-sample nuisance adjustment. IV uses its squared norm.
+  When all positions move, the weight has no effect.
+
+* Cyclic permutations now support strata defined by `n_observations`.
+  The optimizer can move observations across strata while scoring each
+  candidate with block rotations within the specified position ranges.
+
+* `parallel` moved from `exactt()` to `exactt_control()`. Update calls such as
+  `exactt(..., parallel = 2L)` to `exactt(..., control = exactt_control(parallel = 2L))`.
 
 * Strict unstudentized IV uses the same quadratic root solver as pivotal IV.
   It no longer drops real roots or changes confidence sets solely because
   the comparison coefficients are small after a common rescaling.
+
+* Unstudentized OLS can certify additional integer designs when intermediate
+  nuisance projections exceed the original arithmetic bounds. The same check
+  applies when a common power of two restores the outcome and tested regressor
+  to eligible small integers. This can change a tail count at or beside a
+  confidence-curve breakpoint.
+* Generated block tests preserve the pivotal variance when the permutation
+  fixes the outcome or exactly reflects it about a constant. Opposite
+  treatment blocks with one nuisance covariate receive an additional check
+  when cancellation makes the sign of the numerator uncertain. When both
+  actions have the same positive pivotal denominator, eligible two-block
+  comparisons use their exact numerator ranks at the crossing.
+
+# exactt 0.2.0.9000 (development)
 
 * Cyclic block permutations now support continuous tested covariates and
   do not require every stratum to contain all tested covariate values.

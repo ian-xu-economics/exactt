@@ -23,15 +23,12 @@ test_that("exactt_control leaves n_perms unset by default", {
   expect_identical(control$parallel_type, "auto")
 })
 
-test_that("max_batch_cells accepts positive integers and defaults older controls", {
+test_that("max_batch_cells accepts positive integers", {
   expect_identical(exactt_control()$max_batch_cells, 50L * 262144L)
   expect_identical(exactt_control(max_batch_cells = 37)$max_batch_cells, 37L)
   for (invalid in list(0, -1, 1.25, Inf, NA_real_, NULL, TRUE, "2", c(1, 2), 2^31)) {
     expect_error(exactt_control(max_batch_cells = invalid), "max_batch_cells")
   }
-  older <- exactt_control()
-  older$max_batch_cells <- NULL
-  expect_identical(exactt:::.normalize_exactt_control(older)$max_batch_cells, 13107200L)
 })
 
 test_that("exactt_control rejects block_config as an unused argument", {
@@ -111,6 +108,18 @@ test_that("exactt_control validates parameter parallel cluster type", {
   )
 })
 
+test_that("exactt_control validates parameter-level parallel settings", {
+  expect_identical(exactt_control()$parallel, FALSE)
+  expect_identical(exactt_control(parallel = FALSE)$parallel, FALSE)
+  expect_identical(exactt_control(parallel = TRUE)$parallel, TRUE)
+  expect_identical(exactt_control(parallel = 1)$parallel, 1L)
+  expect_identical(exactt_control(parallel = 2L)$parallel, 2L)
+  for (invalid in list(NULL, NA, 0, -1, 1.5, Inf, 2^31, c(1, 2), "2")) {
+    expect_error(exactt_control(parallel = invalid),
+                 "`parallel` must be FALSE, TRUE, a positive integer worker count, or a parallel cluster")
+  }
+})
+
 test_that("exactt_control rejects zero root tolerance", {
   expect_error(
     exactt_control(n_perms = 1L, denominator_root_tolerance = 0),
@@ -156,6 +165,15 @@ test_that("exactt_control requires permutation and basis indices together", {
   expect_identical(control$n_perms, 1L)
   expect_identical(control$permutation_indices, indices)
   expect_identical(control$basis_indices, indices)
+})
+
+test_that("exactt rejects incomplete index pairs in edited controls", {
+  for (field in c("permutation_indices", "basis_indices")) {
+    control <- exactt_control()
+    control[[field]] <- matrix(seq_len(nrow(mtcars)))
+    expect_error(exactt(mpg ~ wt, mtcars, control = control),
+                 "permutation_indices.*basis_indices.*both be supplied")
+  }
 })
 
 test_that("exactt_control validates precomputed permutation indices", {

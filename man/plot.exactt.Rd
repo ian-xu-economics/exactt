@@ -45,6 +45,10 @@ Invisibly, the plotted parameter names.
 \code{plot()} draws the exact p-value curve for one or more parameters in an
 \code{\link[=exactt]{exactt()}} fit. Shaded regions mark the confidence set for the chosen
 \code{alpha}.
+Randomized fits show the conventional p-value curve and shade the
+confidence set obtained with the fitted uniform draw. Filled and open
+circles on the significance-level line show included and excluded finite
+endpoints when \code{ci_bounds = TRUE}.
 }
 \examples{
 df <- data.frame(

@@ -24,8 +24,8 @@ Methods](https://arxiv.org/abs/2512.14024).
 
 ## Authors and citation
 
-- Ian Xu (<ianxu.econ@gmail.com>)
-- Guillaume Pouliot (<guillaume.pouliot@gmail.com>)
+- Ian Xu (<ianxu.econ@gmail.com>), author and maintainer
+- Guillaume Pouliot (<guillaume.pouliot@gmail.com>), author
 
 To cite the package, run:
 
@@ -156,24 +156,32 @@ using the regressors and, for IV models, the instruments. The default
 package) to find an informative data ordering using only those
 variables.
 
-Here we treat dose as categorical and set a seed (which is included by
-default) to make the search reproducible:
+Some positions, such as rows left over after forming complete blocks,
+stay fixed under every permutation. To give their score a weight of 25%
+and the full-group gap on moving rows a weight of 75%, pass
+`control = exactt_control(ordering_constant_weight = 0.25)` with either
+`"basic"` or `"advanced"` optimization. The default weight is zero. When
+every position can move, the search always uses the full gap.
+
+The basic search uses fixed settings, including a maximum of 10
+generations and seed `31740`. It runs quietly and evaluates candidates
+serially. Supplying a nonempty `optimization_params` list in basic mode
+produces one warning per fit and leaves the search unchanged.
+
+Here we treat dose as categorical and use the basic search.
 
 ``` r
 fit_optimized <- exactt(
   formula = len ~ factor(dose) + supp,
   data = datasets::ToothGrowth,
   parameter = "factor(dose)",
-  optimization = "basic",
-  control = exactt_control(
-    optimization_params = list(seed = 31740)
-  )
+  optimization = "basic"
 )
 
 fit_optimized
 #> Call:
 #> exactt(formula = len ~ factor(dose) + supp, data = datasets::ToothGrowth, 
-#>     parameter = "factor(dose)", optimization = "basic", control = exactt_control(optimization_params = list(seed = 31740)))
+#>     parameter = "factor(dose)", optimization = "basic")
 #> 
 #> Sample size: 60 | Randomized observations: 60
 #> Significance level: 5% | Confidence level: 95%
@@ -190,8 +198,8 @@ algorithm produced narrower confidence intervals on average across
 simulations, but for a given dataset it could produce an interval that
 was wider.
 
-To customize the search, use `optimization = "advanced"` and pass
-genetic algorithm settings through `optimization_params`:
+The advanced search defaults to a maximum of 100 generations and seed
+`31740`. Use `optimization_params` to override individual settings.
 
 ``` r
 fit_custom <- exactt(
@@ -287,11 +295,8 @@ fit_custom
 
 These are arguments to the [GA package’s `ga()`
 function](https://cran.r-project.org/web/packages/GA/refman/GA.html), so
-use its parameter names. The `"basic"` search fixes `maxiter` at 10;
-`"advanced"` defaults to 100 and lets you change it. Both allow
-`monitor`. More iterations or a larger population generally take longer.
-These settings control the ordering search; the permutation counts are
-set separately.
+use its parameter names. More iterations or a larger population
+generally take longer. Permutation counts are set separately.
 
 To preserve the supplied row order, use both `optimization = "none"` and
 `control = exactt_control(canonical_ordering = FALSE)`.
@@ -449,6 +454,59 @@ For each value, the curve gives the p-value for testing that hypothesis.
 The shaded region marks the values with p-values above 0.10. Those
 values form the 90% confidence set.
 
+## Randomized tests
+
+The default test is conservative. With `randomized = TRUE` set in the
+`exactt_control()` function, the fit draws one uniform number and uses
+it for every coefficient and hypothesized value. The summary reports the
+probability of rejecting a zero coefficient and the decision made with
+that draw.
+
+``` r
+set.seed(408)
+fit_randomized <- exactt(
+  len ~ dose + supp, data = ToothGrowth, parameter = "dose",
+  n_blocks = 4, alpha = 0.10,
+  control = exactt_control(randomized = TRUE)
+)
+
+summary(fit_randomized)
+#> Call:
+#> exactt(formula = len ~ dose + supp, data = ToothGrowth, parameter = "dose", 
+#>     alpha = 0.1, n_blocks = 4, control = exactt_control(randomized = TRUE))
+#> 
+#> Sample size: 60 | Randomized observations: 60
+#> Significance level: 10% | Confidence level: 90%
+#> Randomization draw (U): 0.77720374008640647
+#> 
+#> Summary:
+#>      Estimate Pr(Reject | Data) Reject Lower Bound Upper Bound d.f.
+#> dose  9.76357                 1    Yes     8.38073    11.92266   49
+
+confint(fit_randomized, level = 0.90)
+#> $dose
+#>   lower_bound upper_bound lower_closed upper_closed
+#> 1    8.380726    11.92266         TRUE         TRUE
+
+conditional_rejection_probability(fit_randomized, beta0 = c(0, 8.4, 10))$dose
+#> [1] 1.0 0.4 0.0
+
+head(fit_randomized$conditional_rejection_probability_curves$dose)
+#>   beta0.start beta0.end n_greater n_equal conditional_rejection_probability
+#> 1        -Inf  7.785962         0       1                               1.0
+#> 2    7.785962  7.785962         0       2                               1.0
+#> 3    7.785962  8.380726         1       1                               1.0
+#> 4    8.380726  8.380726         1       2                               0.7
+#> 5    8.380726  8.434396         2       1                               0.4
+#> 6    8.434396  8.434396         2       2                               0.2
+```
+
+The curve records the probability of rejection given the data and
+permutations. Each row covers an open interval or a single point with
+equal bounds. The confidence set includes a value when the draw exceeds
+its rejection probability. Use `lower_closed` and `upper_closed` in the
+`confint()` output to check the closure of the endpoints.
+
 ## Instrumental variables
 
 For IV models, place the instruments after `|`, using the same formula
@@ -488,12 +546,12 @@ IV inference uses the default two-sided test.
 |--------------------|---------------|------------------------------------------------------------------------------------------------------------------------------------|
 | `parameter`        | `NULL`        | Selects coefficients by name or formula term. With `NULL`, `exactt()` tests all non-intercept coefficients.                        |
 | `alpha`            | `0.05`        | Sets the significance level. `0.05` gives 95% confidence sets and `0.10` gives 90% confidence sets.                                |
-| `studentize`       | `TRUE`        | Uses an estimated standard deviation for OLS or a covariance matrix for IV. Set to `FALSE` to turn off studentization.             |
+| `alternative`      | `"two_sided"` | Selects a two-sided test. OLS also supports `"less"` and `"greater"` for one-sided tests.                                          |
 | `n_blocks`         | `NULL`        | Sets the whole-sample block count. With `NULL`, `exactt()` chooses it from the sample size and model dimensions.                   |
 | `block_config`     | `NULL`        | Specifies the strata and their block counts. With `NULL`, `exactt()` treats the whole sample as one stratum.                       |
 | `stratum_coupling` | `NULL`        | With `NULL`, `exactt()` uses `"synchronized"` when all strata have the same block count and `"unsynchronized"` when counts differ. |
+| `studentize`       | `TRUE`        | Uses an estimated standard deviation for OLS or a covariance matrix for IV. Set to `FALSE` to turn off studentization.             |
 | `optimization`     | `"basic"`     | Runs a basic ordering search. Use `"none"` to skip the search or `"advanced"` to customize it.                                     |
-| `alternative`      | `"two_sided"` | Selects a two-sided test. OLS also supports `"less"` and `"greater"` for one-sided tests.                                          |
 
 See `?exactt` and `?exactt_control` for additional options.
 

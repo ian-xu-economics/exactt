@@ -189,6 +189,10 @@ confint(fit_unsynchronized, level = 0.95)
 For synchronized non-overlapping strata, use equal block counts and equal local
 `n_perms`. One sampled set of block-label actions is applied across all strata.
 Block sizes may differ if the strata have different numbers of observations.
+If a stratum defined by a variable such as `site` has fewer observations than
+the common `n_blocks`, its observations stay fixed while the other strata
+permute their blocks. With a single stratum, both coupling settings give the
+same permutations.
 
 ```{r synchronized-strata}
 config_synchronized <- config
@@ -217,17 +221,22 @@ group size. Current local-count construction enumerates full local matrices
 before subsampling: a tiny requested count does not remove factorial local
 costs. Products across many strata can also become expensive.
 
-For abstract positional strata, use `n_observations` and `n_blocks`, optionally
-with `n_perms`, instead of substantive labels. Those sizes partition the pooled
-ordered rows; they do not preserve original site membership. Abstract strata
-are currently supported for `"non_overlapping"` actions. A named list of
-configuration tables can supply different settings for different coefficients.
+To define strata by size, supply `n_observations` and `n_blocks`, optionally
+with `n_perms`. For example, `n_observations = c(12, 20)` assigns positions
+1–12 to the first stratum and 13–32 to the second. The optimizer orders the
+pooled observations and can move them across that boundary. With
+`permutation_group = "cyclic"`, fitness uses the full group of block rotations
+within these fixed ranges. The test uses the same ranges for its permutations.
+A named list of configuration tables can supply different settings for
+different coefficients.
 
 ## Design-based ordering within strata
 
-`optimization = "advanced"` permits explicit GA settings. This deliberately
-short run demonstrates the interface rather than a well-converged search.
-Both the sampling seed and the GA seed are recorded.
+The default `optimization = "basic"` uses a fixed, quiet, serial GA search
+with seed 31740 and at most 10 generations. A nonempty `optimization_params`
+list produces one warning per fit and is ignored. To change the search
+settings, use `optimization = "advanced"`. It defaults to seed 31740 and at
+most 100 generations. This example sets a shorter limit of two generations.
 
 ```{r constrained-ordering}
 set.seed(408)
@@ -254,13 +263,40 @@ stopifnot(identical(
 
 Population generation, crossover, and mutation preserve substantive stratum membership. Abstract positional strata do not impose the same membership constraint.
 
-The GA uses design information only and averages over every action in the full group G, including identity and stabilizer multiplicities, independently of the sampled inference actions. For a scalar OLS target, it maximizes the average raw numerator-line slope gap v'(x - A_G x), where A_G is the full-group averaging operator. For a scalar IV target, with one or more instruments, it maximizes ||Z_adjusted' x||^2 - E_G ||Z_adjusted' P_g x||^2. This is a raw Euclidean instrument-score criterion, without whitening, studentization or candidate-dependent normalization; rescaling instruments can change it. Neither criterion guarantees optimal power or narrower confidence sets.
+The GA uses only design information. For each candidate ordering, let $R$
+contain the positions moved by at least one action in the full group $G$,
+and let $C$ contain the positions fixed by every action. The group defines
+these sets even when the inference sample contains only the identity.
+All observations remain in the inference sample.
 
-Positions fixed under every full-group action are excluded from both candidate nuisance adjustment and fitness. This means singleton row orbits, not positions merely unchanged in the sampled actions or rows with equal X values. Candidates can move different observations into fixed positions. Those observations remain part of inference. The full nuisance orbit basis is restricted to the moving support for fitness; it is not replaced by sampled actions.
+By default the GA maximizes the gap $D$ on $R$. Write $x$ for the tested
+regressor on those rows and $Q_R$ for nuisance adjustment fitted on $R$.
+The average includes the identity and counts each group action once, even
+when different actions give the same score.
+
+* For OLS, $D = (Q_R x)^\top (x - E_G[P_g x])$.
+* For IV, let $s_g = (Q_R Z_R)^\top P_g x$. Then
+  $D = \|s_{\mathrm{id}}\|^2 - E_G[\|s_g\|^2]$, including with one instrument.
+
+With either search mode, set `ordering_constant_weight` to a weight $w$
+between zero and one to maximize $(1-w)D + wF$. To compute $F$, fit the
+nuisance adjustment $Q$ on **all rows** of the candidate ordering, then
+sum over the fixed positions. For the full tested regressor $X_1$,
+
+* OLS uses $F = (QX_1)_C^\top X_{1,C}$.
+* IV uses $F = \|(QZ)_C^\top X_{1,C}\|^2$. The squared norm applies to
+  the sum over fixed positions and is unchanged by reversing an instrument's sign.
+
+The fixed score is constant across group actions, but a different candidate
+can put different observations in those positions. With no fixed positions the
+GA always uses $D$, even at $w = 1$. Both terms use their raw scales, so equal
+weights can give them different influence. Rescaling an instrument can change
+the selected ordering. Neither criterion guarantees higher power or narrower
+confidence sets.
 
 For each candidate ordering with nuisance controls, the package first drops
 dependent permuted copies of each control. Let $A$ be the combined nuisance
-matrix on the moving rows. The final QR decomposition of $A$ determines its
+matrix on the rows used for the component being evaluated. The final QR decomposition of $A$ determines its
 rank and gives the residuals of $X_1$ (or each instrument for IV). We use
 `max(dim(A)) * .Machine$double.eps`, the relative tolerance also used by the
 dense QR method in [`Matrix::rankMatrix()`](https://search.r-project.org/CRAN/refmans/Matrix/html/rankMatrix.html).
@@ -272,7 +308,18 @@ row order.
 
 Full-group means use row-orbit means for OLS and assignment moments or local cyclic-shift moments for IV, without enumerating the full Cartesian group for each candidate. Inference construction still builds its own local action tables. Synchronized strata share labels and must be combined before second moments; independent strata combine means and variances. No group actions are deduplicated because they happen to give equal data or scores.
 
-GA requires generated-group metadata. Nonzero `ordering_constant_weight` is rejected when GA is requested. Precomputed permutation/basis matrices do not establish the full group, so reuse them with `optimization = "none"`; preserve the required row/design alignment.
+When you supply `permutation_indices`, replace the group expectations above
+with averages over the supplied columns. Each column counts once, including
+repeats. A position is fixed if every supplied column leaves it in place.
+For example, supplying only the identity and one swap gives each half the
+weight. With generated permutations, `n_perms = 2` still leaves the search
+averaging over the full group. Choosing an order using the same random subset
+as inference requires a separate justification for the sampling guarantee.
+
+Supply `permutation_indices` and `basis_indices` together, or leave both
+`NULL` to generate them from the configured design. For every candidate
+order, the package applies the basis to the reordered nuisance regressors
+and fits the projection on the rows used by the score.
 
 The validity discussion remains conditional on the stated model assumptions, separately from empirical benefits of the design-side objective.
 
@@ -372,12 +419,69 @@ comparison correct.
 Instrumental-variables models use `ivreg` formula syntax, for example
 `y ~ d + x | z + x`. They use a quadratic statistic and a two-sided test.
 The studentized IV test uses a pivotal denominator.
+In both OLS and IV models, a formula term `offset(o)` fixes the coefficient
+on `o` at one. The fit uses `y - o` for estimation, testing, and confidence sets.
+
+## Randomizing the test at the critical value
+
+With 24 permutations and a 10% test, rejecting just the two largest distinct
+statistics gives a rejection rate of `2 / 24` under a uniform null rank.
+Randomizing at the third largest statistic fills the gap. The chance of
+rejection there is `24 * 0.1 - 2 = 0.4`.
+
+At a given null value, let `G` count strictly more extreme statistics,
+`E` count ties with the observed statistic (including the identity), and
+`M` count all evaluated permutations. The conservative p-value is
+`(G + E) / M`. The conditional probability of rejection is
+`(M * alpha - G) / E`, truncated to the range from zero to one.
+If two statistics tie with each other at the observed value, this
+probability is 0.7 with one strictly more extreme statistic and 0.2 with
+two. The counts refer to the **same null value**. Adjacent steps of the
+p-value curve can conceal a change in the number of ties.
+
+```{r randomized-test}
+set.seed(408)
+fit_randomized <- exactt(
+  y ~ d + x + site, data = dat, parameter = "d",
+  alpha = 0.10, n_blocks = 4L, optimization = "none",
+  control = exactt_control(randomized = TRUE, permutation_algorithm = "heap")
+)
+summary(fit_randomized)
+head(fit_randomized$conditional_rejection_probability_curves$d)
+conditional_rejection_probability(fit_randomized, beta0 = c(0, 0.5, 1))$d
+confint(fit_randomized, level = 0.90)
+```
+
+The summary gives the rejection probability at zero conditional on the
+data and evaluated permutations. It also shows the realized decision.
+The draw `fit_randomized$randomization_draw` applies to all coefficients,
+null values and confidence levels. A null belongs to the confidence set
+when the draw exceeds its rejection probability. Coverage is marginal for
+each coefficient and averages over this draw under the test assumptions.
+
+Each curve row represents an open interval or, when its bounds are equal,
+a single point. A point can have more ties than either neighboring interval.
+The columns `lower_closed` and `upper_closed` in `confint()` tell you which
+endpoints belong to the realized set. A plot shades this set over the
+conventional p-value curve.
+
+For simulation studies, call `set.seed()` once before the simulation loop
+and leave `randomization_seed = NULL`. This gives a fresh draw per fit.
+To estimate a rejection rate, average the conditional probabilities at
+the null across replications. To study widths or other properties of the
+realized sets, use `confint()`. A fixed `randomization_seed` replays the
+same auxiliary draw on every fit, which changes the simulation target.
 
 ## Choosing and reporting a near-tie cutoff
 
-`exactt_control(comparison_tolerance = NULL)` resolves to
+For the default conservative test, `exactt_control(comparison_tolerance = NULL)` resolves to
 `100 * .Machine$double.eps` (about `2.22e-14`) for OLS and IV. Use
-`comparison_tolerance = 0` for strict comparisons.
+`comparison_tolerance = 0` for strict comparisons. The randomized test
+selects zero automatically and rejects a positive cutoff. A relative cutoff
+can treat two pairs of statistics as tied even when the two outer values
+are distinguishable. This would make the size of a tie group ambiguous.
+Strict comparisons still depend on numerical accuracy. Rounding errors
+can recur systematically across simulated data sets.
 
 At each null value let `T0` be the identity statistic, `Tg` a permuted statistic,
 and `delta = comparison_tolerance * max(abs(Tg), abs(T0))`. Greater tests count
@@ -476,26 +580,65 @@ For eligible automatically generated unstudentized and nonpivotal OLS designs, e
 
 ## Seeds, warm starts, and a replication checklist
 
-When comparing denominator choices with sampling or GA ordering, reset the
-sampling and GA seeds before each fit and use the same design and execution
-settings. The full-group,
-no-GA denominator comparison above has no sampled actions to align.
+To reproduce a coefficient's sampled permutations, call `set.seed()` with
+the same seed before each fit and keep the design and permutation settings
+fixed. This works with the default `parallel = FALSE`. Here we verify that
+`d` receives the same sample when tested alone and when tested after `x`.
 
-Parameter-parallel fits use seeds assigned on the master by parameter, so the
-same master seed and parameter configuration can be reproduced across worker
-counts. Serial and parameter-parallel fits use different random sequences.
-GA-level parallel execution is a separate setting and also need not reproduce a
-serial GA trajectory. Enumeration backends can list the same actions in different
-orders, so a seed alone does not identify the same sampled mathematical subset.
+```{r parameter-seeds}
+sample_d <- function(parameters) {
+  set.seed(408)
+  fit <- exactt(
+    y ~ d + x + site, data = dat, parameter = parameters,
+    n_blocks = 4L, optimization = "none",
+    control = exactt_control(
+      n_perms = 8L, permutation_algorithm = "heap",
+      return_permutation_matrices = TRUE
+    )
+  )
+  fit$results$d$diagnostics$permutation_structure$permutation_indices
+}
+stopifnot(identical(sample_d("d"), sample_d(c("x", "d"))))
+```
+
+Before testing any coefficients, `exactt()` sorts the values of each
+regressor, including the intercept and nuisance columns. It compares the
+sorted columns by their smallest value, then their second smallest, and so
+on. It draws one seed per distinct sorted column in that order. Here `d` and the
+indicator for site B each contain 36 zeros and 36 ones, so they share a
+seed. The outcome and excluded instruments play no part.
+
+These seed draws advance R's random stream even when you enumerate every
+permutation. In the full-group denominator comparison above, the seeds have
+no effect on the results because every action is evaluated and ordering
+optimization is off. If you also use GA ordering, keep its seed and settings
+fixed when comparing fits.
+
+`parallel` controls execution. Both `FALSE` and `1L` run sequentially.
+Switching to `2L` for up to two workers, `TRUE` for detected cores, or a
+supplied cluster leaves the seed assignments unchanged. A single coefficient
+always runs locally. With the same initial seed and RNG settings, renaming
+or reordering terms, reordering observations, or changing worker scheduling
+also leaves each seed unchanged. This holds even with
+`canonical_ordering = FALSE`. The row order can still change which
+observations a permutation moves.
+
+To parallelize the genetic algorithm within a parameter, set
+`optimization = "advanced"` and pass
+`control = exactt_control(optimization_params = list(parallel = 2L))`.
+Choose one parallel setting per fit. Serial and parallel GA runs can follow
+different trajectories. Enumeration backends can list the same actions in
+different orders, so a seed alone does not identify the same sampled subset.
 
 For expert reuse, `return_permutation_matrices = TRUE` stores both
 `permutation_indices` and `basis_indices` in each parameter's
-`diagnostics$permutation_structure`, as in the strata example. Supply them
-**together** to a later `exactt_control()` call with `optimization = "none"`.
-GA rejects precomputed matrices because they do not identify the full group. They define the action and take
-precedence over construction settings, but do not restore a previous optimized
-row order. The same active rows, coordinate ordering, tested design, and nuisance
-projection are required. Supplying numerator weights through `x1_annihilated`
+`diagnostics$permutation_structure`, as in the strata example. To reuse them,
+supply both matrices to `exactt_control()`. Use one permutation per
+column with the identity first. Check that the basis spans the intended
+nuisance orbit for the candidate orders being considered. Reusing matrices
+does not restore a previous optimized row order. To reuse that order, align
+the data first and set `canonical_ordering = FALSE` and `optimization = "none"`.
+Supplying numerator weights through `x1_annihilated`
 also requires `studentize = FALSE` and `optimization = "none"`. Changes to missing-value exclusions, strata, or nuisance covariates
 generally require reconstruction; shape validation cannot prove a supplied
 transformation scheme or projection valid.
