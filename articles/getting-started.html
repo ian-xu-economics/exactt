@@ -31,7 +31,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">exactt</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.2.0.9000</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.2.0.9001</span>
       </span>
     </div>
 
@@ -46,7 +46,7 @@
 
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
 <li>
       <a href="../articles/getting-started.html">Getting started with exactt</a>
     </li>
@@ -276,7 +276,11 @@ confidence set is the whole real line:</p>
 <p>For synchronized non-overlapping strata, use equal block counts and
 equal local <code>n_perms</code>. One sampled set of block-label actions
 is applied across all strata. Block sizes may differ if the strata have
-different numbers of observations.</p>
+different numbers of observations. If a stratum defined by a variable
+such as <code>site</code> has fewer observations than the common
+<code>n_blocks</code>, its observations stay fixed while the other
+strata permute their blocks. With a single stratum, both coupling
+settings give the same permutations.</p>
 <div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">config_synchronized</span> <span class="op">&lt;-</span> <span class="va">config</span></span>
 <span><span class="va">config_synchronized</span><span class="op">$</span><span class="va">n_perms</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">3L</span>, <span class="fl">3L</span><span class="op">)</span></span>
@@ -304,22 +308,27 @@ count must be a positive integer no larger than its local group size.
 Current local-count construction enumerates full local matrices before
 subsampling: a tiny requested count does not remove factorial local
 costs. Products across many strata can also become expensive.</p>
-<p>For abstract positional strata, use <code>n_observations</code> and
-<code>n_blocks</code>, optionally with <code>n_perms</code>, instead of
-substantive labels. Those sizes partition the pooled ordered rows; they
-do not preserve original site membership. Abstract strata are currently
-supported for <code>"non_overlapping"</code> actions. A named list of
-configuration tables can supply different settings for different
-coefficients.</p>
+<p>To define strata by size, supply <code>n_observations</code> and
+<code>n_blocks</code>, optionally with <code>n_perms</code>. For
+example, <code>n_observations = c(12, 20)</code> assigns positions 1–12
+to the first stratum and 13–32 to the second. The optimizer orders the
+pooled observations and can move them across that boundary. With
+<code>permutation_group = "cyclic"</code>, fitness uses the full group
+of block rotations within these fixed ranges. The test uses the same
+ranges for its permutations. A named list of configuration tables can
+supply different settings for different coefficients.</p>
 </div>
 </div>
 <div class="section level2">
 <h2 id="design-based-ordering-within-strata">Design-based ordering within strata<a class="anchor" aria-label="anchor" href="#design-based-ordering-within-strata"></a>
 </h2>
-<p><code>optimization = "advanced"</code> permits explicit GA settings.
-This deliberately short run demonstrates the interface rather than a
-well-converged search. Both the sampling seed and the GA seed are
-recorded.</p>
+<p>The default <code>optimization = "basic"</code> uses a fixed, quiet,
+serial GA search with seed 31740 and at most 10 generations. A nonempty
+<code>optimization_params</code> list produces one warning per fit and
+is ignored. To change the search settings, use
+<code>optimization = "advanced"</code>. It defaults to seed 31740 and at
+most 100 generations. This example sets a shorter limit of two
+generations.</p>
 <div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">408</span><span class="op">)</span></span>
 <span><span class="va">fit_ordered</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/exactt.html">exactt</a></span><span class="op">(</span></span>
@@ -345,28 +354,71 @@ recorded.</p>
 <p>Population generation, crossover, and mutation preserve substantive
 stratum membership. Abstract positional strata do not impose the same
 membership constraint.</p>
-<p>The GA uses design information only and averages over every action in
-the full group G, including identity and stabilizer multiplicities,
-independently of the sampled inference actions. For a scalar OLS target,
-it maximizes the average raw numerator-line slope gap v’(x - A_G x),
-where A_G is the full-group averaging operator. For a scalar IV target,
-with one or more instruments, it maximizes ||Z_adjusted’ x||^2 - E_G
-||Z_adjusted’ P_g x||^2. This is a raw Euclidean instrument-score
-criterion, without whitening, studentization or candidate-dependent
-normalization; rescaling instruments can change it. Neither criterion
-guarantees optimal power or narrower confidence sets.</p>
-<p>Positions fixed under every full-group action are excluded from both
-candidate nuisance adjustment and fitness. This means singleton row
-orbits, not positions merely unchanged in the sampled actions or rows
-with equal X values. Candidates can move different observations into
-fixed positions. Those observations remain part of inference. The full
-nuisance orbit basis is restricted to the moving support for fitness; it
-is not replaced by sampled actions.</p>
+<p>The GA uses only design information. For each candidate ordering, let
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>
+contain the positions moved by at least one action in the full group
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>G</mi><annotation encoding="application/x-tex">G</annotation></semantics></math>,
+and let
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>C</mi><annotation encoding="application/x-tex">C</annotation></semantics></math>
+contain the positions fixed by every action. The group defines these
+sets even when the inference sample contains only the identity. All
+observations remain in the inference sample.</p>
+<p>By default the GA maximizes the gap
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>D</mi><annotation encoding="application/x-tex">D</annotation></semantics></math>
+on
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>.
+Write
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math>
+for the tested regressor on those rows and
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Q</mi><mi>R</mi></msub><annotation encoding="application/x-tex">Q_R</annotation></semantics></math>
+for nuisance adjustment fitted on
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>.
+The average includes the identity and counts each group action once,
+even when different actions give the same score.</p>
+<ul>
+<li>For OLS,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>Q</mi><mi>R</mi></msub><mi>x</mi><msup><mo stretchy="false" form="postfix">)</mo><mi>⊤</mi></msup><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>−</mo><msub><mi>E</mi><mi>G</mi></msub><mo stretchy="false" form="prefix">[</mo><msub><mi>P</mi><mi>g</mi></msub><mi>x</mi><mo stretchy="false" form="postfix">]</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">D = (Q_R x)^\top (x - E_G[P_g x])</annotation></semantics></math>.</li>
+<li>For IV, let
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>s</mi><mi>g</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>Q</mi><mi>R</mi></msub><msub><mi>Z</mi><mi>R</mi></msub><msup><mo stretchy="false" form="postfix">)</mo><mi>⊤</mi></msup><msub><mi>P</mi><mi>g</mi></msub><mi>x</mi></mrow><annotation encoding="application/x-tex">s_g = (Q_R Z_R)^\top P_g x</annotation></semantics></math>.
+Then
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mo stretchy="false" form="postfix">∥</mo><msub><mi>s</mi><mrow><mi mathvariant="normal">i</mi><mi mathvariant="normal">d</mi></mrow></msub><msup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msup><mo>−</mo><msub><mi>E</mi><mi>G</mi></msub><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="postfix">∥</mo><msub><mi>s</mi><mi>g</mi></msub><msup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msup><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">D = \|s_{\mathrm{id}}\|^2 - E_G[\|s_g\|^2]</annotation></semantics></math>,
+including with one instrument.</li>
+</ul>
+<p>With either search mode, set <code>ordering_constant_weight</code> to
+a weight
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>w</mi><annotation encoding="application/x-tex">w</annotation></semantics></math>
+between zero and one to maximize
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>w</mi><mo stretchy="false" form="postfix">)</mo><mi>D</mi><mo>+</mo><mi>w</mi><mi>F</mi></mrow><annotation encoding="application/x-tex">(1-w)D + wF</annotation></semantics></math>.
+To compute
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>F</mi><annotation encoding="application/x-tex">F</annotation></semantics></math>,
+fit the nuisance adjustment
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Q</mi><annotation encoding="application/x-tex">Q</annotation></semantics></math>
+on <strong>all rows</strong> of the candidate ordering, then sum over
+the fixed positions. For the full tested regressor
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mn>1</mn></msub><annotation encoding="application/x-tex">X_1</annotation></semantics></math>,</p>
+<ul>
+<li>OLS uses
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>Q</mi><msub><mi>X</mi><mn>1</mn></msub><msubsup><mo stretchy="false" form="postfix">)</mo><mi>C</mi><mi>⊤</mi></msubsup><msub><mi>X</mi><mrow><mn>1</mn><mo>,</mo><mi>C</mi></mrow></msub></mrow><annotation encoding="application/x-tex">F = (QX_1)_C^\top X_{1,C}</annotation></semantics></math>.</li>
+<li>IV uses
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mo>=</mo><mo stretchy="false" form="postfix">∥</mo><mo stretchy="false" form="prefix">(</mo><mi>Q</mi><mi>Z</mi><msubsup><mo stretchy="false" form="postfix">)</mo><mi>C</mi><mi>⊤</mi></msubsup><msub><mi>X</mi><mrow><mn>1</mn><mo>,</mo><mi>C</mi></mrow></msub><msup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">F = \|(QZ)_C^\top X_{1,C}\|^2</annotation></semantics></math>.
+The squared norm applies to the sum over fixed positions and is
+unchanged by reversing an instrument’s sign.</li>
+</ul>
+<p>The fixed score is constant across group actions, but a different
+candidate can put different observations in those positions. With no
+fixed positions the GA always uses
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>D</mi><annotation encoding="application/x-tex">D</annotation></semantics></math>,
+even at
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>w</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">w = 1</annotation></semantics></math>.
+Both terms use their raw scales, so equal weights can give them
+different influence. Rescaling an instrument can change the selected
+ordering. Neither criterion guarantees higher power or narrower
+confidence sets.</p>
 <p>For each candidate ordering with nuisance controls, the package first
 drops dependent permuted copies of each control. Let
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math>
-be the combined nuisance matrix on the moving rows. The final QR
-decomposition of
+be the combined nuisance matrix on the rows used for the component being
+evaluated. The final QR decomposition of
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math>
 determines its rank and gives the residuals of
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mn>1</mn></msub><annotation encoding="application/x-tex">X_1</annotation></semantics></math>
@@ -386,11 +438,19 @@ its own local action tables. Synchronized strata share labels and must
 be combined before second moments; independent strata combine means and
 variances. No group actions are deduplicated because they happen to give
 equal data or scores.</p>
-<p>GA requires generated-group metadata. Nonzero
-<code>ordering_constant_weight</code> is rejected when GA is requested.
-Precomputed permutation/basis matrices do not establish the full group,
-so reuse them with <code>optimization = "none"</code>; preserve the
-required row/design alignment.</p>
+<p>When you supply <code>permutation_indices</code>, replace the group
+expectations above with averages over the supplied columns. Each column
+counts once, including repeats. A position is fixed if every supplied
+column leaves it in place. For example, supplying only the identity and
+one swap gives each half the weight. With generated permutations,
+<code>n_perms = 2</code> still leaves the search averaging over the full
+group. Choosing an order using the same random subset as inference
+requires a separate justification for the sampling guarantee.</p>
+<p>Supply <code>permutation_indices</code> and
+<code>basis_indices</code> together, or leave both <code>NULL</code> to
+generate them from the configured design. For every candidate order, the
+package applies the basis to the reordered nuisance regressors and fits
+the projection on the rows used by the score.</p>
 <p>The validity discussion remains conditional on the stated model
 assumptions, separately from empirical benefits of the design-side
 objective.</p>
@@ -525,15 +585,99 @@ correct.</p>
 <p>Instrumental-variables models use <code>ivreg</code> formula syntax,
 for example <code>y ~ d + x | z + x</code>. They use a quadratic
 statistic and a two-sided test. The studentized IV test uses a pivotal
-denominator.</p>
+denominator. In both OLS and IV models, a formula term
+<code>offset(o)</code> fixes the coefficient on <code>o</code> at one.
+The fit uses <code>y - o</code> for estimation, testing, and confidence
+sets.</p>
+</div>
+<div class="section level2">
+<h2 id="randomizing-the-test-at-the-critical-value">Randomizing the test at the critical value<a class="anchor" aria-label="anchor" href="#randomizing-the-test-at-the-critical-value"></a>
+</h2>
+<p>With 24 permutations and a 10% test, rejecting just the two largest
+distinct statistics gives a rejection rate of <code>2 / 24</code> under
+a uniform null rank. Randomizing at the third largest statistic fills
+the gap. The chance of rejection there is
+<code>24 * 0.1 - 2 = 0.4</code>.</p>
+<p>At a given null value, let <code>G</code> count strictly more extreme
+statistics, <code>E</code> count ties with the observed statistic
+(including the identity), and <code>M</code> count all evaluated
+permutations. The conservative p-value is <code>(G + E) / M</code>. The
+conditional probability of rejection is
+<code>(M * alpha - G) / E</code>, truncated to the range from zero to
+one. If two statistics tie with each other at the observed value, this
+probability is 0.7 with one strictly more extreme statistic and 0.2 with
+two. The counts refer to the <strong>same null value</strong>. Adjacent
+steps of the p-value curve can conceal a change in the number of
+ties.</p>
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">408</span><span class="op">)</span></span>
+<span><span class="va">fit_randomized</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/exactt.html">exactt</a></span><span class="op">(</span></span>
+<span>  <span class="va">y</span> <span class="op">~</span> <span class="va">d</span> <span class="op">+</span> <span class="va">x</span> <span class="op">+</span> <span class="va">site</span>, data <span class="op">=</span> <span class="va">dat</span>, parameter <span class="op">=</span> <span class="st">"d"</span>,</span>
+<span>  alpha <span class="op">=</span> <span class="fl">0.10</span>, n_blocks <span class="op">=</span> <span class="fl">4L</span>, optimization <span class="op">=</span> <span class="st">"none"</span>,</span>
+<span>  control <span class="op">=</span> <span class="fu"><a href="../reference/exactt_control.html">exactt_control</a></span><span class="op">(</span>randomized <span class="op">=</span> <span class="cn">TRUE</span>, permutation_algorithm <span class="op">=</span> <span class="st">"heap"</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">fit_randomized</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Call:</span></span>
+<span><span class="co">#&gt; exactt(formula = y ~ d + x + site, data = dat, parameter = "d", </span></span>
+<span><span class="co">#&gt;     alpha = 0.1, n_blocks = 4L, optimization = "none", control = exactt_control(randomized = TRUE, </span></span>
+<span><span class="co">#&gt;         permutation_algorithm = "heap"))</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Sample size: 72 | Randomized observations: 72</span></span>
+<span><span class="co">#&gt; Significance level: 10% | Confidence level: 90%</span></span>
+<span><span class="co">#&gt; Randomization draw (U): 0.77720374008640647</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Summary:</span></span>
+<span><span class="co">#&gt;   Estimate Pr(Reject | Data) Reject Lower Bound Upper Bound d.f.</span></span>
+<span><span class="co">#&gt; d  1.16997                 1    Yes     0.72811     1.75869   51</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">fit_randomized</span><span class="op">$</span><span class="va">conditional_rejection_probability_curves</span><span class="op">$</span><span class="va">d</span><span class="op">)</span></span>
+<span><span class="co">#&gt;   beta0.start beta0.end n_greater n_equal conditional_rejection_probability</span></span>
+<span><span class="co">#&gt; 1        -Inf 0.6920870         0       1                               1.0</span></span>
+<span><span class="co">#&gt; 2   0.6920870 0.6920870         0       2                               1.0</span></span>
+<span><span class="co">#&gt; 3   0.6920870 0.7281085         1       1                               1.0</span></span>
+<span><span class="co">#&gt; 4   0.7281085 0.7281085         1       2                               0.7</span></span>
+<span><span class="co">#&gt; 5   0.7281085 0.8072252         2       1                               0.4</span></span>
+<span><span class="co">#&gt; 6   0.8072252 0.8072252         2       2                               0.2</span></span>
+<span><span class="fu"><a href="../reference/conditional_rejection_probability.html">conditional_rejection_probability</a></span><span class="op">(</span><span class="va">fit_randomized</span>, beta0 <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0.5</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span><span class="op">$</span><span class="va">d</span></span>
+<span><span class="co">#&gt; [1] 1 1 0</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/confint.html" class="external-link">confint</a></span><span class="op">(</span><span class="va">fit_randomized</span>, level <span class="op">=</span> <span class="fl">0.90</span><span class="op">)</span></span>
+<span><span class="co">#&gt; $d</span></span>
+<span><span class="co">#&gt;   lower_bound upper_bound lower_closed upper_closed</span></span>
+<span><span class="co">#&gt; 1   0.7281085     1.75869         TRUE         TRUE</span></span></code></pre></div>
+<p>The summary gives the rejection probability at zero conditional on
+the data and evaluated permutations. It also shows the realized
+decision. The draw <code>fit_randomized$randomization_draw</code>
+applies to all coefficients, null values and confidence levels. A null
+belongs to the confidence set when the draw exceeds its rejection
+probability. Coverage is marginal for each coefficient and averages over
+this draw under the test assumptions.</p>
+<p>Each curve row represents an open interval or, when its bounds are
+equal, a single point. A point can have more ties than either
+neighboring interval. The columns <code>lower_closed</code> and
+<code>upper_closed</code> in <code><a href="https://rdrr.io/r/stats/confint.html" class="external-link">confint()</a></code> tell you which
+endpoints belong to the realized set. A plot shades this set over the
+conventional p-value curve.</p>
+<p>For simulation studies, call <code><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed()</a></code> once before the
+simulation loop and leave <code>randomization_seed = NULL</code>. This
+gives a fresh draw per fit. To estimate a rejection rate, average the
+conditional probabilities at the null across replications. To study
+widths or other properties of the realized sets, use
+<code><a href="https://rdrr.io/r/stats/confint.html" class="external-link">confint()</a></code>. A fixed <code>randomization_seed</code> replays
+the same auxiliary draw on every fit, which changes the simulation
+target.</p>
 </div>
 <div class="section level2">
 <h2 id="choosing-and-reporting-a-near-tie-cutoff">Choosing and reporting a near-tie cutoff<a class="anchor" aria-label="anchor" href="#choosing-and-reporting-a-near-tie-cutoff"></a>
 </h2>
-<p><code>exactt_control(comparison_tolerance = NULL)</code> resolves to
+<p>For the default conservative test,
+<code>exactt_control(comparison_tolerance = NULL)</code> resolves to
 <code>100 * .Machine$double.eps</code> (about <code>2.22e-14</code>) for
 OLS and IV. Use <code>comparison_tolerance = 0</code> for strict
-comparisons.</p>
+comparisons. The randomized test selects zero automatically and rejects
+a positive cutoff. A relative cutoff can treat two pairs of statistics
+as tied even when the two outer values are distinguishable. This would
+make the size of a tie group ambiguous. Strict comparisons still depend
+on numerical accuracy. Rounding errors can recur systematically across
+simulated data sets.</p>
 <p>At each null value let <code>T0</code> be the identity statistic,
 <code>Tg</code> a permuted statistic, and
 <code>delta = comparison_tolerance * max(abs(Tg), abs(T0))</code>.
@@ -547,7 +691,7 @@ and confidence-set inversion.</p>
 the design and actions fixed. Its output illustrates how to inspect
 sensitivity, not a claim that these cutoffs must produce different
 results.</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cutoff_data</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>x <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">1</span>, <span class="fl">2</span>, <span class="fl">3</span><span class="op">)</span>, y <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">0</span>, <span class="fl">4</span>, <span class="fl">2</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">cutoffs</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>strict <span class="op">=</span> <span class="fl">0</span>, default <span class="op">=</span> <span class="fl">100</span> <span class="op">*</span> <span class="va">.Machine</span><span class="op">$</span><span class="va">double.eps</span>, wider <span class="op">=</span> <span class="fl">1e-10</span><span class="op">)</span></span>
 <span><span class="va">cutoff_fits</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">lapply</a></span><span class="op">(</span><span class="va">cutoffs</span>, <span class="kw">function</span><span class="op">(</span><span class="va">tolerance</span><span class="op">)</span> <span class="op">{</span></span>
@@ -602,7 +746,7 @@ decision rule.</p>
 following small example has two unbounded components separated by a
 rejected interval. It is a fixed illustration of the returned set
 geometry, not an estimated frequency of this behavior.</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span></span>
 <span><span class="va">small</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>x <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">16</span><span class="op">)</span>, y <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">16</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">fit_disconnected</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/exactt.html">exactt</a></span><span class="op">(</span></span>
@@ -624,13 +768,13 @@ component. A zero-row result means the set is empty; equal bounds can
 represent an isolated point. In this example, the printed summary’s
 convex hull is the whole real line and therefore hides the rejected gap.
 Use <code><a href="https://rdrr.io/r/stats/confint.html" class="external-link">confint()</a></code> for the complete result.</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">fit_disconnected</span>, variables <span class="op">=</span> <span class="st">"x"</span>,</span>
 <span>     plot_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>xlim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">2</span>, <span class="fl">1</span><span class="op">)</span>, xpd <span class="op">=</span> <span class="cn">NA</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p><img src="getting-started_files/figure-html/disconnected-curve-1.png" class="r-plt" alt="" width="672"></p>
 <p>Changing the requested confidence level reinverts the stored curve
 without rerunning the permutations or GA:</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/stats/confint.html" class="external-link">confint</a></span><span class="op">(</span><span class="va">fit</span>, level <span class="op">=</span> <span class="fl">0.95</span><span class="op">)</span></span>
 <span><span class="co">#&gt; $d</span></span>
 <span><span class="co">#&gt;   lower_bound upper_bound</span></span>
@@ -665,29 +809,66 @@ certified; the cutoff definition and defaults are unchanged.</p>
 <div class="section level2">
 <h2 id="seeds-warm-starts-and-a-replication-checklist">Seeds, warm starts, and a replication checklist<a class="anchor" aria-label="anchor" href="#seeds-warm-starts-and-a-replication-checklist"></a>
 </h2>
-<p>When comparing denominator choices with sampling or GA ordering,
-reset the sampling and GA seeds before each fit and use the same design
-and execution settings. The full-group, no-GA denominator comparison
-above has no sampled actions to align.</p>
-<p>Parameter-parallel fits use seeds assigned on the master by
-parameter, so the same master seed and parameter configuration can be
-reproduced across worker counts. Serial and parameter-parallel fits use
-different random sequences. GA-level parallel execution is a separate
-setting and also need not reproduce a serial GA trajectory. Enumeration
-backends can list the same actions in different orders, so a seed alone
-does not identify the same sampled mathematical subset.</p>
+<p>To reproduce a coefficient’s sampled permutations, call
+<code><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed()</a></code> with the same seed before each fit and keep the
+design and permutation settings fixed. This works with the default
+<code>parallel = FALSE</code>. Here we verify that <code>d</code>
+receives the same sample when tested alone and when tested after
+<code>x</code>.</p>
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">sample_d</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">parameters</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">408</span><span class="op">)</span></span>
+<span>  <span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/exactt.html">exactt</a></span><span class="op">(</span></span>
+<span>    <span class="va">y</span> <span class="op">~</span> <span class="va">d</span> <span class="op">+</span> <span class="va">x</span> <span class="op">+</span> <span class="va">site</span>, data <span class="op">=</span> <span class="va">dat</span>, parameter <span class="op">=</span> <span class="va">parameters</span>,</span>
+<span>    n_blocks <span class="op">=</span> <span class="fl">4L</span>, optimization <span class="op">=</span> <span class="st">"none"</span>,</span>
+<span>    control <span class="op">=</span> <span class="fu"><a href="../reference/exactt_control.html">exactt_control</a></span><span class="op">(</span></span>
+<span>      n_perms <span class="op">=</span> <span class="fl">8L</span>, permutation_algorithm <span class="op">=</span> <span class="st">"heap"</span>,</span>
+<span>      return_permutation_matrices <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>    <span class="op">)</span></span>
+<span>  <span class="op">)</span></span>
+<span>  <span class="va">fit</span><span class="op">$</span><span class="va">results</span><span class="op">$</span><span class="va">d</span><span class="op">$</span><span class="va">diagnostics</span><span class="op">$</span><span class="va">permutation_structure</span><span class="op">$</span><span class="va">permutation_indices</span></span>
+<span><span class="op">}</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/stopifnot.html" class="external-link">stopifnot</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="fu">sample_d</span><span class="op">(</span><span class="st">"d"</span><span class="op">)</span>, <span class="fu">sample_d</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"x"</span>, <span class="st">"d"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<p>Before testing any coefficients, <code><a href="../reference/exactt.html">exactt()</a></code> sorts the
+values of each regressor, including the intercept and nuisance columns.
+It compares the sorted columns by their smallest value, then their
+second smallest, and so on. It draws one seed per distinct sorted column
+in that order. Here <code>d</code> and the indicator for site B each
+contain 36 zeros and 36 ones, so they share a seed. The outcome and
+excluded instruments play no part.</p>
+<p>These seed draws advance R’s random stream even when you enumerate
+every permutation. In the full-group denominator comparison above, the
+seeds have no effect on the results because every action is evaluated
+and ordering optimization is off. If you also use GA ordering, keep its
+seed and settings fixed when comparing fits.</p>
+<p><code>parallel</code> controls execution. Both <code>FALSE</code> and
+<code>1L</code> run sequentially. Switching to <code>2L</code> for up to
+two workers, <code>TRUE</code> for detected cores, or a supplied cluster
+leaves the seed assignments unchanged. A single coefficient always runs
+locally. With the same initial seed and RNG settings, renaming or
+reordering terms, reordering observations, or changing worker scheduling
+also leaves each seed unchanged. This holds even with
+<code>canonical_ordering = FALSE</code>. The row order can still change
+which observations a permutation moves.</p>
+<p>To parallelize the genetic algorithm within a parameter, set
+<code>optimization = "advanced"</code> and pass
+<code>control = exactt_control(optimization_params = list(parallel = 2L))</code>.
+Choose one parallel setting per fit. Serial and parallel GA runs can
+follow different trajectories. Enumeration backends can list the same
+actions in different orders, so a seed alone does not identify the same
+sampled subset.</p>
 <p>For expert reuse, <code>return_permutation_matrices = TRUE</code>
 stores both <code>permutation_indices</code> and
 <code>basis_indices</code> in each parameter’s
 <code>diagnostics$permutation_structure</code>, as in the strata
-example. Supply them <strong>together</strong> to a later
-<code><a href="../reference/exactt_control.html">exactt_control()</a></code> call with
-<code>optimization = "none"</code>. GA rejects precomputed matrices
-because they do not identify the full group. They define the action and
-take precedence over construction settings, but do not restore a
-previous optimized row order. The same active rows, coordinate ordering,
-tested design, and nuisance projection are required. Supplying numerator
-weights through <code>x1_annihilated</code> also requires
+example. To reuse them, supply both matrices to
+<code><a href="../reference/exactt_control.html">exactt_control()</a></code>. Use one permutation per column with the
+identity first. Check that the basis spans the intended nuisance orbit
+for the candidate orders being considered. Reusing matrices does not
+restore a previous optimized row order. To reuse that order, align the
+data first and set <code>canonical_ordering = FALSE</code> and
+<code>optimization = "none"</code>. Supplying numerator weights through
+<code>x1_annihilated</code> also requires
 <code>studentize = FALSE</code> and <code>optimization = "none"</code>.
 Changes to missing-value exclusions, strata, or nuisance covariates
 generally require reconstruction; shape validation cannot prove a
@@ -705,7 +886,7 @@ session information, plus the source revision for a development version.
 Record the model assumptions separately from numerical checks and
 empirical findings.</li>
 </ol>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/sessionInfo.html" class="external-link">sessionInfo</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="co">#&gt; R version 4.6.2 (2026-10-29)</span></span>
 <span><span class="co">#&gt; Platform: x86_64-pc-linux-gnu</span></span>
@@ -728,21 +909,21 @@ empirical findings.</li>
 <span><span class="co">#&gt; [1] stats     graphics  grDevices utils     datasets  methods   base     </span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; other attached packages:</span></span>
-<span><span class="co">#&gt; [1] exactt_0.2.0.9000</span></span>
+<span><span class="co">#&gt; [1] exactt_0.2.0.9001</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; loaded via a namespace (and not attached):</span></span>
-<span><span class="co">#&gt;  [1] jsonlite_2.0.0    crayon_1.5.3      compiler_4.6.2    Rcpp_1.1.2       </span></span>
-<span><span class="co">#&gt;  [5] GA_3.2.5          parallel_4.6.2    jquerylib_0.1.4   RcppAlgos_2.10.4 </span></span>
-<span><span class="co">#&gt;  [9] systemfonts_1.3.4 doRNG_1.8.6.3     textshaping_1.1.0 yaml_2.3.12      </span></span>
+<span><span class="co">#&gt;  [1] jsonlite_2.1.0    crayon_1.5.3      compiler_4.6.2    Rcpp_1.1.2       </span></span>
+<span><span class="co">#&gt;  [5] GA_3.2.5          parallel_4.6.2    jquerylib_0.1.4   RcppAlgos_2.10.5 </span></span>
+<span><span class="co">#&gt;  [9] systemfonts_1.3.6 doRNG_1.8.6.3     textshaping_1.1.0 yaml_2.3.12      </span></span>
 <span><span class="co">#&gt; [13] fastmap_1.2.0     lattice_0.23-1    R6_2.6.1          lmtest_0.9-40    </span></span>
-<span><span class="co">#&gt; [17] Formula_1.2-6     knitr_1.52        iterators_1.0.14  ivreg_0.6-8      </span></span>
+<span><span class="co">#&gt; [17] Formula_1.2-6     knitr_1.53        iterators_1.0.14  ivreg_0.6-8      </span></span>
 <span><span class="co">#&gt; [21] MASS_7.3-66       car_3.1-5         desc_1.4.3        bslib_0.12.0     </span></span>
-<span><span class="co">#&gt; [25] rlang_1.3.0       cachem_1.1.0      xfun_0.63         fs_2.1.0         </span></span>
+<span><span class="co">#&gt; [25] rlang_1.3.0       cachem_1.1.0      xfun_0.64         fs_2.1.0         </span></span>
 <span><span class="co">#&gt; [29] sass_0.5.0        otel_0.3.0        doParallel_1.0.17 cli_3.6.6        </span></span>
 <span><span class="co">#&gt; [33] pkgdown_2.2.1     grid_4.6.2        digest_0.6.39     foreach_1.5.2    </span></span>
 <span><span class="co">#&gt; [37] gmp_0.7-5.1       lifecycle_1.0.5   evaluate_1.0.5    codetools_0.2-20 </span></span>
-<span><span class="co">#&gt; [41] ragg_1.5.2        rngtools_1.5.2    zoo_1.9-1         abind_1.4-8      </span></span>
-<span><span class="co">#&gt; [45] carData_3.0-6     rmarkdown_2.32    tools_4.6.2       htmltools_0.5.9</span></span></code></pre></div>
+<span><span class="co">#&gt; [41] ragg_1.6.0        rngtools_1.5.2    zoo_1.9-1         abind_1.4-8      </span></span>
+<span><span class="co">#&gt; [45] carData_3.0-6     rmarkdown_2.33    tools_4.6.2       htmltools_0.5.9</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="computational-backend">Computational backend<a class="anchor" aria-label="anchor" href="#computational-backend"></a>

@@ -32,7 +32,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="index.html">exactt</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.2.0.9000</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.2.0.9001</span>
       </span>
     </div>
 
@@ -47,7 +47,7 @@
 
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu">
+  <ul class="dropdown-menu">
 <li>
       <a href="articles/getting-started.html">Getting started with exactt</a>
     </li>
@@ -81,8 +81,8 @@
 <h2 id="authors-and-citation">Authors and citation<a class="anchor" aria-label="anchor" href="#authors-and-citation"></a>
 </h2>
 <ul>
-<li>Ian Xu (<a href="mailto:ianxu.econ@gmail.com" class="email">ianxu.econ@gmail.com</a>)</li>
-<li>Guillaume Pouliot (<a href="mailto:guillaume.pouliot@gmail.com" class="email">guillaume.pouliot@gmail.com</a>)</li>
+<li>Ian Xu (<a href="mailto:ianxu.econ@gmail.com" class="email">ianxu.econ@gmail.com</a>), author and maintainer</li>
+<li>Guillaume Pouliot (<a href="mailto:guillaume.pouliot@gmail.com" class="email">guillaume.pouliot@gmail.com</a>), author</li>
 </ul>
 <p>To cite the package, run:</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
@@ -168,22 +168,21 @@
 <h2 id="optimizing-the-ordering">Optimizing the ordering<a class="anchor" aria-label="anchor" href="#optimizing-the-ordering"></a>
 </h2>
 <p>The ordering of observations can affect the results and power of the test. By default, the package first sorts the data lexicographically using the regressors and, for IV models, the instruments. The default <code>optimization = "basic"</code> then runs a genetic algorithm (using the <code>GA</code> package) to find an informative data ordering using only those variables.</p>
-<p>Here we treat dose as categorical and set a seed (which is included by default) to make the search reproducible:</p>
+<p>Some positions, such as rows left over after forming complete blocks, stay fixed under every permutation. To give their score a weight of 25% and the full-group gap on moving rows a weight of 75%, pass <code>control = exactt_control(ordering_constant_weight = 0.25)</code> with either <code>"basic"</code> or <code>"advanced"</code> optimization. The default weight is zero. When every position can move, the search always uses the full gap.</p>
+<p>The basic search uses fixed settings, including a maximum of 10 generations and seed <code>31740</code>. It runs quietly and evaluates candidates serially. Supplying a nonempty <code>optimization_params</code> list in basic mode produces one warning per fit and leaves the search unchanged.</p>
+<p>Here we treat dose as categorical and use the basic search.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit_optimized</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
 <span>  formula <span class="op">=</span> <span class="va">len</span> <span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">dose</span><span class="op">)</span> <span class="op">+</span> <span class="va">supp</span>,</span>
 <span>  data <span class="op">=</span> <span class="fu">datasets</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/r/datasets/ToothGrowth.html" class="external-link">ToothGrowth</a></span>,</span>
 <span>  parameter <span class="op">=</span> <span class="st">"factor(dose)"</span>,</span>
-<span>  optimization <span class="op">=</span> <span class="st">"basic"</span>,</span>
-<span>  control <span class="op">=</span> <span class="fu"><a href="reference/exactt_control.html">exactt_control</a></span><span class="op">(</span></span>
-<span>    optimization_params <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>seed <span class="op">=</span> <span class="fl">31740</span><span class="op">)</span></span>
-<span>  <span class="op">)</span></span>
+<span>  optimization <span class="op">=</span> <span class="st">"basic"</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">fit_optimized</span></span>
 <span><span class="co">#&gt; Call:</span></span>
 <span><span class="co">#&gt; exactt(formula = len ~ factor(dose) + supp, data = datasets::ToothGrowth, </span></span>
-<span><span class="co">#&gt;     parameter = "factor(dose)", optimization = "basic", control = exactt_control(optimization_params = list(seed = 31740)))</span></span>
+<span><span class="co">#&gt;     parameter = "factor(dose)", optimization = "basic")</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Sample size: 60 | Randomized observations: 60</span></span>
 <span><span class="co">#&gt; Significance level: 5% | Confidence level: 95%</span></span>
@@ -193,7 +192,7 @@
 <span><span class="co">#&gt; factor(dose)1     9.130  0.00833      5.31882     11.99357    29</span></span>
 <span><span class="co">#&gt; factor(dose)2    15.495  0.00833     13.18656     20.64899    25</span></span></code></pre></div>
 <p>The two dose coefficients compare doses of 1 and 2 with the reference dose of 0.5. Each has its own test and confidence interval. The genetic algorithm produced narrower confidence intervals on average across simulations, but for a given dataset it could produce an interval that was wider.</p>
-<p>To customize the search, use <code>optimization = "advanced"</code> and pass genetic algorithm settings through <code>optimization_params</code>:</p>
+<p>The advanced search defaults to a maximum of 100 generations and seed <code>31740</code>. Use <code>optimization_params</code> to override individual settings.</p>
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit_custom</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
 <span>  formula <span class="op">=</span> <span class="va">len</span> <span class="op">~</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">dose</span><span class="op">)</span> <span class="op">+</span> <span class="va">supp</span>,</span>
@@ -309,7 +308,7 @@
 </tr>
 </tbody>
 </table>
-<p>These are arguments to the <a href="https://cran.r-project.org/web/packages/GA/refman/GA.html" class="external-link">GA package’s <code>ga()</code> function</a>, so use its parameter names. The <code>"basic"</code> search fixes <code>maxiter</code> at 10; <code>"advanced"</code> defaults to 100 and lets you change it. Both allow <code>monitor</code>. More iterations or a larger population generally take longer. These settings control the ordering search; the permutation counts are set separately.</p>
+<p>These are arguments to the <a href="https://cran.r-project.org/web/packages/GA/refman/GA.html" class="external-link">GA package’s <code>ga()</code> function</a>, so use its parameter names. More iterations or a larger population generally take longer. Permutation counts are set separately.</p>
 <p>To preserve the supplied row order, use both <code>optimization = "none"</code> and <code>control = exactt_control(canonical_ordering = FALSE)</code>.</p>
 </div>
 <div class="section level2">
@@ -425,11 +424,54 @@ The printed lower and upper bounds are the convex hull of each confidence set.</
 <p>The horizontal axis shows hypothesized values of the dose coefficient. For each value, the curve gives the p-value for testing that hypothesis. The shaded region marks the values with p-values above 0.10. Those values form the 90% confidence set.</p>
 </div>
 <div class="section level2">
+<h2 id="randomized-tests">Randomized tests<a class="anchor" aria-label="anchor" href="#randomized-tests"></a>
+</h2>
+<p>The default test is conservative. With <code>randomized = TRUE</code> set in the <code><a href="reference/exactt_control.html">exactt_control()</a></code> function, the fit draws one uniform number and uses it for every coefficient and hypothesized value. The summary reports the probability of rejecting a zero coefficient and the decision made with that draw.</p>
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">408</span><span class="op">)</span></span>
+<span><span class="va">fit_randomized</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
+<span>  <span class="va">len</span> <span class="op">~</span> <span class="va">dose</span> <span class="op">+</span> <span class="va">supp</span>, data <span class="op">=</span> <span class="va">ToothGrowth</span>, parameter <span class="op">=</span> <span class="st">"dose"</span>,</span>
+<span>  n_blocks <span class="op">=</span> <span class="fl">4</span>, alpha <span class="op">=</span> <span class="fl">0.10</span>,</span>
+<span>  control <span class="op">=</span> <span class="fu"><a href="reference/exactt_control.html">exactt_control</a></span><span class="op">(</span>randomized <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">fit_randomized</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Call:</span></span>
+<span><span class="co">#&gt; exactt(formula = len ~ dose + supp, data = ToothGrowth, parameter = "dose", </span></span>
+<span><span class="co">#&gt;     alpha = 0.1, n_blocks = 4, control = exactt_control(randomized = TRUE))</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Sample size: 60 | Randomized observations: 60</span></span>
+<span><span class="co">#&gt; Significance level: 10% | Confidence level: 90%</span></span>
+<span><span class="co">#&gt; Randomization draw (U): 0.77720374008640647</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Summary:</span></span>
+<span><span class="co">#&gt;      Estimate Pr(Reject | Data) Reject Lower Bound Upper Bound d.f.</span></span>
+<span><span class="co">#&gt; dose  9.76357                 1    Yes     8.38073    11.92266   49</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/confint.html" class="external-link">confint</a></span><span class="op">(</span><span class="va">fit_randomized</span>, level <span class="op">=</span> <span class="fl">0.90</span><span class="op">)</span></span>
+<span><span class="co">#&gt; $dose</span></span>
+<span><span class="co">#&gt;   lower_bound upper_bound lower_closed upper_closed</span></span>
+<span><span class="co">#&gt; 1    8.380726    11.92266         TRUE         TRUE</span></span>
+<span></span>
+<span><span class="fu"><a href="reference/conditional_rejection_probability.html">conditional_rejection_probability</a></span><span class="op">(</span><span class="va">fit_randomized</span>, beta0 <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">8.4</span>, <span class="fl">10</span><span class="op">)</span><span class="op">)</span><span class="op">$</span><span class="va">dose</span></span>
+<span><span class="co">#&gt; [1] 1.0 0.4 0.0</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">fit_randomized</span><span class="op">$</span><span class="va">conditional_rejection_probability_curves</span><span class="op">$</span><span class="va">dose</span><span class="op">)</span></span>
+<span><span class="co">#&gt;   beta0.start beta0.end n_greater n_equal conditional_rejection_probability</span></span>
+<span><span class="co">#&gt; 1        -Inf  7.785962         0       1                               1.0</span></span>
+<span><span class="co">#&gt; 2    7.785962  7.785962         0       2                               1.0</span></span>
+<span><span class="co">#&gt; 3    7.785962  8.380726         1       1                               1.0</span></span>
+<span><span class="co">#&gt; 4    8.380726  8.380726         1       2                               0.7</span></span>
+<span><span class="co">#&gt; 5    8.380726  8.434396         2       1                               0.4</span></span>
+<span><span class="co">#&gt; 6    8.434396  8.434396         2       2                               0.2</span></span></code></pre></div>
+<p>The curve records the probability of rejection given the data and permutations. Each row covers an open interval or a single point with equal bounds. The confidence set includes a value when the draw exceeds its rejection probability. Use <code>lower_closed</code> and <code>upper_closed</code> in the <code><a href="https://rdrr.io/r/stats/confint.html" class="external-link">confint()</a></code> output to check the closure of the endpoints.</p>
+</div>
+<div class="section level2">
 <h2 id="instrumental-variables">Instrumental variables<a class="anchor" aria-label="anchor" href="#instrumental-variables"></a>
 </h2>
 <p>For IV models, place the instruments after <code>|</code>, using the same formula convention as <code>ivreg</code>. Exogenous controls appear on both sides of <code>|</code>.</p>
 <p>This example uses the optional <code>wooldridge</code> package. It estimates a wage equation with education as the coefficient of interest and parental education as instruments, controlling for experience and its square.</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># install.packages("wooldridge")</span></span>
 <span><span class="va">fit_iv</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/exactt.html">exactt</a></span><span class="op">(</span></span>
 <span>  formula <span class="op">=</span> <span class="va">lwage</span> <span class="op">~</span> <span class="va">educ</span> <span class="op">+</span> <span class="va">exper</span> <span class="op">+</span> <span class="va">expersq</span> <span class="op">|</span> </span>
@@ -477,9 +519,9 @@ The printed lower and upper bounds are the convex hull of each confidence set.</
 <td>Sets the significance level. <code>0.05</code> gives 95% confidence sets and <code>0.10</code> gives 90% confidence sets.</td>
 </tr>
 <tr>
-<td><code>studentize</code></td>
-<td><code>TRUE</code></td>
-<td>Uses an estimated standard deviation for OLS or a covariance matrix for IV. Set to <code>FALSE</code> to turn off studentization.</td>
+<td><code>alternative</code></td>
+<td><code>"two_sided"</code></td>
+<td>Selects a two-sided test. OLS also supports <code>"less"</code> and <code>"greater"</code> for one-sided tests.</td>
 </tr>
 <tr>
 <td><code>n_blocks</code></td>
@@ -497,14 +539,14 @@ The printed lower and upper bounds are the convex hull of each confidence set.</
 <td>With <code>NULL</code>, <code><a href="reference/exactt.html">exactt()</a></code> uses <code>"synchronized"</code> when all strata have the same block count and <code>"unsynchronized"</code> when counts differ.</td>
 </tr>
 <tr>
+<td><code>studentize</code></td>
+<td><code>TRUE</code></td>
+<td>Uses an estimated standard deviation for OLS or a covariance matrix for IV. Set to <code>FALSE</code> to turn off studentization.</td>
+</tr>
+<tr>
 <td><code>optimization</code></td>
 <td><code>"basic"</code></td>
 <td>Runs a basic ordering search. Use <code>"none"</code> to skip the search or <code>"advanced"</code> to customize it.</td>
-</tr>
-<tr>
-<td><code>alternative</code></td>
-<td><code>"two_sided"</code></td>
-<td>Selects a two-sided test. OLS also supports <code>"less"</code> and <code>"greater"</code> for one-sided tests.</td>
 </tr>
 </tbody>
 </table>
@@ -545,7 +587,7 @@ The printed lower and upper bounds are the convex hull of each confidence set.</
 <div class="developers">
 <h2 data-toc-skip>Developers</h2>
 <ul class="list-unstyled">
-<li>Ian Xu <br><small class="roles"> Author, maintainer, copyright holder </small>   </li>
+<li>Ian Xu <br><small class="roles"> Author, maintainer </small>   </li>
 <li>Guillaume Pouliot <br><small class="roles"> Author </small>   </li>
 </ul>
 </div>

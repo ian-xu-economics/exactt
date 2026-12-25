@@ -18,7 +18,7 @@ optimization. Confidence sets may be empty, disconnected, or unbounded."><!-- ma
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">exactt</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.2.0.9000</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.2.0.9001</span>
       </span>
     </div>
 
@@ -32,7 +32,7 @@ optimization. Confidence sets may be empty, disconnected, or unbounded."><!-- ma
 
     <span class="caret"></span>
   </a>
-  <ul class="dropdown-menu" role="menu"><li>
+  <ul class="dropdown-menu"><li>
       <a href="../articles/getting-started.html">Getting started with exactt</a>
     </li>
   </ul></li>
@@ -88,20 +88,23 @@ coefficients.</p></dd>
     <h2>Value</h2>
     <p>A named list of data frames with <code>lower_bound</code> and <code>upper_bound</code>
 columns. Each row is one connected
-component. A zero-row data frame denotes an empty set. Unlike a matrix of
-outer bounds, this representation preserves gaps and isolated points.</p>
+component. A zero-row data frame denotes an empty set. Randomized fits
+include logical <code>lower_closed</code> and <code>upper_closed</code> columns specifying
+whether the corresponding endpoints belong to the set.</p>
     </div>
     <div id="details">
     <h2>Details</h2>
-    <p>The accepted null values satisfy <code>p(beta0) &gt; alpha</code>. Requesting
+    <p>For the default test, accepted null values satisfy <code>p(beta0) &gt; alpha</code>.
+Randomized fits reuse their single uniform draw at every level. The
+confidence set contains a null value when the draw exceeds the
+<code><a href="conditional_rejection_probability.html">conditional_rejection_probability()</a></code> for that value and level. Requesting
 the fitted confidence level reuses the original <code>alpha</code>. For a different
 level given to at most 15 decimal places, the package takes the decimal
 complement before converting the cutoff to an R number. For example,
 <code>level = 0.90</code> uses the same cutoff as <code>alpha = 0.10</code>. Other levels
 use floating-point subtraction. Certified integer comparisons use the
 stored rank fractions. Reported bounds are numerical approximations
-when boundaries cannot be represented exactly. The p-value curve
-determines whether each finite endpoint is included under the same cutoff.
+when boundaries cannot be represented exactly.
 Coverage is marginal for each coefficient, not simultaneous across all
 selected coefficients. Validity requires the exchangeability assumptions
 for the chosen permutation action and a valid ordering rule.</p>
