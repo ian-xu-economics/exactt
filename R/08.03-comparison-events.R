@@ -79,6 +79,31 @@
   middle
 }
 
+# Squaring and expanding a signed comparison can shift a quartic root
+# by several ulps. Bracket isolated transitions with the original signed
+# inequality and use the included double, since curve endpoints are closed.
+.refine_signed_crossings <- function(events, pair, alternative) {
+  roots <- events$root
+  for (i in which(events$delta != 0)) {
+    root <- roots[i]
+    radius <- 128 * .Machine$double.eps * abs(root)
+    if (radius == 0 || abs(root) > sqrt(.Machine$double.xmax) ||
+        any(abs(roots[-i] - root) <= 2 * radius)) next
+    step <- sign(events$delta[i]) * radius
+    inside <- root + step
+    outside <- root - step
+    if (!.tolerance_pair_active(pair, inside, alternative) ||
+        .tolerance_pair_active(pair, outside, alternative)) next
+    repeat {
+      mid <- outside + (inside - outside) / 2
+      if (mid == outside || mid == inside) break
+      if (.tolerance_pair_active(pair, mid, alternative)) inside <- mid else outside <- mid
+    }
+    events$root[i] <- inside
+  }
+  events
+}
+
 .tolerance_pair_events <- function(pair, alternative, midpoint_first = FALSE,
                                    randomized = FALSE) {
   # Equal squared scores throughout the domain imply either equal scores
@@ -176,7 +201,11 @@
     }, logical(1L))
     keep <- keep | ties
   }
-  list(initial = states[1L], events = events[keep, , drop = FALSE], tied = 0L)
+  events <- events[keep, , drop = FALSE]
+  if (midpoint_first && !pair$line && pair$tolerance > 0 && alternative != "two_sided") {
+    events <- .refine_signed_crossings(events, pair, alternative)
+  }
+  list(initial = states[1L], events = events, tied = 0L)
 }
 
 .build_tolerance_pvalue_curve <- function(statistic, alternative, use_fast = TRUE,

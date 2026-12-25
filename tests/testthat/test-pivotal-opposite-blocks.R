@@ -1,9 +1,17 @@
 # The first block is all zeros and the second all ones. Swapping them
 # negates the projected regressor in a generated orbit with an intercept.
 .pivotal_complement_data <- function() {
-  set.seed(1)
-  z <- rnorm(12L)
-  data.frame(x = rep(0:1, each = 6L), z = z, y = z + rep(rnorm(6L), 2L))
+  # Freeze the binary64 inputs used to derive the exact numerator and
+  # crossing below. A one-bit change in a normal draw can reverse the sign.
+  z <- c(-0x1.40be8dcb2f8f7p-1, 0x1.7819fdbd4cf06p-3, -0x1.abd78373ce57ap-1,
+          0x1.986452991e538p+0, 0x1.516a7c3ee633p-2, -0x1.a4146e9a60afdp-1,
+          0x1.f32099fd33d41p-2, 0x1.7a05b21cb7b8dp-1, 0x1.26ccd035ff319p-1,
+         -0x1.38b7bbbda8b07p-2, 0x1.83041735347ecp+0, 0x1.8f3310bbd0c95p-2)
+  y <- c(-0x1.3f68e64df7ce6p+0, -0x1.03f9a9551c1eap+1, 0x1.283edd171fa1cp-2,
+          0x1.8ce38dbbe823bp+0, 0x1.40d64e14ce06p-2, 0x1.f9508ac7c2e8p-4,
+         -0x1.120bc748988cep-3, -0x1.79f3b95385feep+0, 0x1.b361e11aaeadp+0,
+         -0x1.66bacf32816fcp-2, 0x1.7edf0baaae738p+0, 0x1.556c0428a0b8cp+0)
+  data.frame(x = rep(0:1, each = 6L), z = z, y = y)
 }
 
 .fit_pivotal_complement <- function(data, formula = y ~ x + z, n_blocks = 2L,

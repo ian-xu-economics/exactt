@@ -1,5 +1,11 @@
 # exactt 0.2.0.9001 (development)
 
+* For small unstudentized OLS problems with bounded integer projection
+  weights, the package now retains low-order terms of the outcome products
+  when joint integer scaling fails. This can change ranks at closely
+  spaced null values. One-sided `annihilate_x1` curves now refine isolated
+  crossings using the original signed comparison at positive tolerance.
+
 * `exactt_control(randomized = TRUE)` enables randomized tests and
   confidence sets. Each fit uses one uniform draw across all tested
   coefficients and null values. Set `randomization_seed` to reproduce

@@ -1,6 +1,15 @@
 # Route OLS comparisons, regardless of the chosen studentizer.
 .build_ols_pvalue_curve <- function(statistic, alternative, prepared = NULL, randomized = FALSE) {
   comparison <- statistic[["comparison"]]
+  if (!is.null(comparison$expanded_numerator)) {
+    bank <- if (is.null(prepared)) comparison$expanded_numerator else prepared$coefficients
+    tolerance <- if (is.null(prepared)) comparison$comparison_tolerance else prepared$tolerance
+    pairs <- lapply(seq_along(bank$b)[-1L], function(g) {
+      .certified_affine_pair_events(.expanded_affine_pair(bank, g, tolerance, alternative),
+                                    randomized)
+    })
+    return(.certified_affine_sweep(pairs, randomized))
+  }
   if (!is.null(comparison$paired_boundary)) {
     return(.paired_ols_curve(comparison$paired_boundary, alternative, randomized))
   }
@@ -176,6 +185,11 @@
 # equality points, never to flatten an interval of small nonzero differences.
 .direct_pair_active <- function(comparison, g, beta, alternative,
                                 at_root = FALSE) {
+  if (!is.null(comparison$expanded_numerator)) {
+    pair <- .expanded_affine_pair(comparison$expanded_numerator, g,
+                                  comparison$comparison_tolerance, alternative)
+    return(as.logical(.certified_affine_pair_active(pair, beta)))
+  }
   if (!is.null(comparison[["integer_numerator"]])) {
     certificate <- comparison$integer_numerator
     tolerance <- comparison$comparison_tolerance

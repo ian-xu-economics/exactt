@@ -8,6 +8,11 @@
   if (is.null(tolerance)) tolerance <- 0
   adjusted <- list(alternative = alternative, tolerance = tolerance,
                    retained = 1 - tolerance)
+  if (!is.null(comparison$expanded_numerator)) {
+    adjusted$representation <- "expanded_affine"
+    adjusted$coefficients <- comparison$expanded_numerator
+    return(adjusted)
+  }
   certificate <- statistic[["integer_numerator"]]
   if (is.null(certificate)) certificate <- comparison[["integer_numerator"]]
   if (!is.null(certificate)) {

@@ -13,6 +13,14 @@ test_that("one-sided annihilate_x1 curves exclude a false quartic tie", {
                  tolerance = 0)
     nearby <- abs(curve$beta0.start - direction) < 1e-12
     expect_false(any(nearby & curve$beta0.start == curve$beta0.end))
+    # Both representable sides of the transition must agree with the
+    # original signed comparison, independently of the quartic solver.
+    crossing <- curve$beta0.start[nearby]
+    expect_length(crossing, 1L)
+    probes <- c(crossing, .certified_next_double(crossing, -direction))
+    tail <- if (direction == 1) "greater" else "less"
+    expect_identical(.evaluate_direct_pvalue(fit$results$x$statistic$comparison,
+                                              probes, tail), c(5, 4) / 6)
   }
 })
 

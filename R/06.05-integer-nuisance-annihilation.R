@@ -212,6 +212,36 @@
   certificate
 }
 
+# A finely resolved outcome can preclude joint integer scaling even when
+# the regressor and its projection are small rationals. Reuse the checked
+# projection with X as both operands, then sum each weighted Y exactly.
+.expanded_ols_numerator <- function(y, x, nuisance, basis, indices, annihilated,
+                                    control, rank, tolerance) {
+  # Bound work and exponent range for the expansion products. Nonzero outcome
+  # terms are multiples of 2^-76. A nonzero cutoff is a multiple of 2^-276.
+  if (length(indices) > 8192L || nrow(x) > 128L ||
+      (tolerance > 0 && tolerance < 2^-224) ||
+      any(abs(y) > 2^24 | (y != 0 & abs(y) < 2^-24)) ||
+      !is.null(.integer_input_scale(c(x, y)))) return(NULL)
+  lift <- .integer_input_scale(x)
+  if (is.null(lift) || lift > 2^24) return(NULL)
+  projected <- .resolve_integer_nuisance_coefficients(
+    x, x, nuisance, basis, indices, annihilated, FALSE, control, TRUE, rank)
+  if (is.null(projected)) return(NULL)
+  weights <- projected$weights
+  y <- as.numeric(y) * lift
+  x <- as.numeric(x) * lift
+  # Products with lifted X and all their partial sums are exact by the
+  # integer projection bound. Keep every low component of the intercept.
+  actions <- seq_len(ncol(indices))
+  b <- lapply(actions, function(g) {
+    terms <- Map(.certified_product, weights, y[indices[, g]])
+    .certified_expansion_sum(unlist(terms, use.names = FALSE))
+  })
+  m <- vapply(actions, function(g) -sum(weights * x[indices[, g]]), numeric(1L))
+  list(b = b, m = m, scale = projected$projection_scale * lift)
+}
+
 # Inference may use a positive common integer score scale while reporting keeps
 # the original statistic units. The bounded certificate has no studentizer.
 .integer_numerator_statistic <- function(statistic) {

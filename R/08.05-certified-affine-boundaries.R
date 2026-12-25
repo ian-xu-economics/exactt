@@ -142,6 +142,23 @@
        identity = .certified_affine_factor(identity), alternative = alternative)
 }
 
+# As above, but retain the low terms of weighted outcomes through both the
+# subtraction and the relative cutoff. Integer slope sums are still exact.
+.expanded_affine_pair <- function(bank, g, tolerance, alternative) {
+  b <- bank$b
+  m <- bank$m
+  factor <- function(direction, ref, cutoff) {
+    list(constant = .certified_expansion_sum(c(b[[g]], direction * b[[1L]],
+           .certified_expansion_scale(b[[ref]], cutoff))),
+         slope = .certified_expansion_sum(c(m[g] + direction * m[1L],
+           .certified_product(m[ref], cutoff))))
+  }
+  list(first = factor(-1, 1L, tolerance),
+       second = if (alternative == "two_sided") factor(1, 1L, -tolerance) else
+         factor(-1, g, -tolerance),
+       identity = list(constant = b[[1L]], slope = m[1L]), alternative = alternative)
+}
+
 .certified_affine_pair_sign <- function(pair, beta) {
   first <- .certified_affine_sign(pair$first, beta)
   if (pair$alternative == "two_sided") {
@@ -250,6 +267,11 @@
     .certified_affine_pair_events(.certified_affine_pair(
       identity, c(constant[[index]], coefficient[[index]]), tolerance, alternative), randomized)
   })
+  .certified_affine_sweep(pairs, randomized)
+}
+
+.certified_affine_sweep <- function(pairs, randomized) {
+  count <- length(pairs) + 1L
   initial <- 1L + sum(vapply(pairs, function(pair) pair$initial, integer(1L)))
   if (randomized) {
     equal <- 1L + sum(vapply(pairs, function(pair) pair$initial_equal, integer(1L)))

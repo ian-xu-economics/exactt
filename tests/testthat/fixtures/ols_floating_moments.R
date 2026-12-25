@@ -1,0 +1,28 @@
+structure(list(structure(list(c(0x1.9df537bab14c1p+2, -0x1.17cab39748ab2p+3
+), structure(c(0x0p+0, 0x0p+0, 0x1.9df537bab14c1p+3, -0x1.17cab39748ab2p+4,
+-0x1.9cfe3c070fe3dp+0, 0x1.1c3c070fe3c07p+1, 0x1.6a557039cf4f9p+3,
+-0x1.e886656a98663p+3, -0x1.b4e0fa32f2a1fp+1, 0x1.a3ecd4def5a8cp+2,
+0x1.30bcf92df4a39p+3, -0x1.5d9efcbf1681dp+3, -0x1.40dd724112698p+1,
+0x1.a9fcb89f66a6fp+2, 0x1.4dbddb2a6cb1bp+3, -0x1.5a970adede02ap+3,
+-0x1.80064e2febd29p+2, 0x1.a9fcb89f66a7p+2, 0x1.bbe4214576c57p+2,
+-0x1.5a970adede02ap+3, -0x1.bd89f66a6f7aep+1, 0x1.21ee98d7e5c5p+2,
+0x1.2e92ba20156d5p+3, -0x1.9e9e1ac29e73ap+3), dim = c(4, 6))), names = c("identity",
+"numerator")), structure(list(c(0x1.8284c9b6fdfcfp+2, -0x1.3d9653c1d5959p+2
+), structure(c(0x0p+0, 0x0p+0, 0x1.8284c9b6fdfcfp+3, -0x1.3d9653c1d5959p+3,
+-0x1.3a76ef2129ad3p+2, 0x1.08e81648a1df4p+2, 0x1.ca92a44cd24c9p+2,
+-0x1.7244913b094bdp+2, -0x1.a44bfef2e9dfbp+1, 0x1.55ccea66461c2p+1,
+0x1.1971c9fa4385p+3, -0x1.d0463250881d1p+2, -0x1.a3bdd5025d71dp+2,
+0x1.4825d71c89b25p+2, 0x1.614bbe6b9e883p+2, -0x1.3306d0672178bp+2,
+-0x1.392785a656ed5p+2, 0x1.4825d71c89b25p+2, 0x1.cbe20dc7a50c6p+2,
+-0x1.3306d0672178dp+2, -0x1.a090d81c2b841p+1, 0x1.b8fa457a9cee8p+1,
+0x1.1a6093aff31bep+3, -0x1.9eaf84c65cb3cp+2), dim = c(4, 6))), names = c("identity",
+"numerator")), structure(list(c(0x1.4a6d95463eebep+2, -0x1.6de4f747711e8p+2
+), structure(c(0x0p+0, 0x0p+0, 0x1.4a6d95463eebep+3, -0x1.6de4f747711e8p+3,
+-0x1.caf811f45462bp+1, 0x1.51462bfd01f1ep+1, 0x1.af5f219253a68p+2,
+-0x1.19936c4830a21p+3, -0x1.28c7e4784b689p+1, 0x1.21c3da4bb530bp+1,
+0x1.003b9c282c11cp+3, -0x1.257400b483d25p+3, -0x1.4339c0dc3da4cp+2,
+0x1.52b20c44d3437p+2, 0x1.51a169b040333p+2, -0x1.8917e24a0ef9ap+2,
+-0x1.cda9386822b63p+2, 0x1.52b20c44d3437p+2, 0x1.8e63e448b6432p+1,
+-0x1.8917e24a0ef99p+2, -0x1.9702fe0e10755p+2, 0x1.6bdf15654af5ap+2,
+0x1.fbb058fcdac52p+1, -0x1.6fead92997477p+2), dim = c(4, 6))), names = c("identity",
+"numerator"))), names = c("3", "6", "9"))

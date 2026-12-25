@@ -46,6 +46,14 @@
   if (isTRUE(comparison_context$x1_in_nuisance_span)) {
     statistic$comparison$diagnostics$x1_in_nuisance_span <- TRUE
   }
+  if (!studentize && is.null(integer_numerator) && !any(zero_intercepts) &&
+      isTRUE(comparison_context$automatic_nuisance_projection) &&
+      !isTRUE(comparison_context$x1_in_nuisance_span) &&
+      is.null(statistic$comparison$paired_boundary)) {
+    statistic$comparison$expanded_numerator <- .expanded_ols_numerator(
+      y, X1, X2, basis_indices, permutation_indices, x1_annihilated, control,
+      comparison_context$numerical_nuisance_rank, statistic$comparison$comparison_tolerance)
+  }
   statistic$comparison_tolerance <- statistic$comparison$comparison_tolerance
   statistic
 }
